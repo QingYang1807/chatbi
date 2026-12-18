@@ -1,6 +1,6 @@
 import type { Answer, Metric, Model, Plan } from "../shared/model"
 import { executeScalar } from "./query"
-import { reconcile, sum } from "./reconcile"
+import { reconcile, sum, symmetricEffects } from "./reconcile"
 
 export function ratioDefinition(model: Model): Plan["ratio"] {
   const profit = model.metrics.find((m) => m.label === "毛利润" && m.agg === "sum")
@@ -118,6 +118,8 @@ export function planMeasures(request: Plan, catalog: Model, grants: Grants): Ans
     if (needed.some((f) => f && !fields.includes(f))) throw new Error("所选字段不可用。")
   }
   if (ids.length > 1 && request.contribution) throw new Error("请按单个可加总指标拆解贡献。")
+  if (request.drivers) return salesDrivers(request, catalog, metrics, grants)
+  if (request.rankBy) return rankChanges(request, catalog, metrics)
   const control = {
     ...request,
     measures: undefined,
@@ -203,6 +205,143 @@ export function planMeasures(request: Plan, catalog: Model, grants: Grants): Ans
     warning: [...new Set(compiled.map((a) => a.warning).filter(Boolean))].join(" ") || undefined,
     measures: ids.length > 1 ? measures : undefined,
     summary: ids.length > 1 ? answers.map((a) => a.summary).join(" ") : first.summary,
+  }
+}
+
+function salesDrivers(plan: Plan, model: Model, metrics: Metric[], grants: Grants): Answer {
+  const sales = metrics[0]
+  if (
+    metrics.length !== 1 ||
+    sales.label !== "销售额" ||
+    sales.agg !== "sum" ||
+    plan.group ||
+    plan.grain ||
+    plan.contribution ||
+    plan.rankBy ||
+    plan.limit ||
+    plan.order
+  )
+    throw new Error("量价分解只适用于整体销售额。可以先用渠道或地区限定范围。")
+  if (!plan.start || !plan.end || !plan.compare) throw new Error("请为量价分解指定时间以及同比或环比。")
+  const table = model.tables.find((t) => t.id === sales.table)
+  if (!table?.key || !table.fields.some((f) => f.id === table.key && /^(订单编号|订单号|订单ID)$/i.test(f.label)))
+    throw new Error("请先确认一行一单，且订单编号是表的唯一主键。")
+  const key = table.key
+  const keys = new Set(table.rows.map((r) => r[key]))
+  if (
+    keys.size !== table.rows.length ||
+    keys.has(null) ||
+    keys.has("") ||
+    table.rows.some((r) => r[key] === undefined)
+  )
+    throw new Error("订单编号存在空值或重复，无法分解为订单量和客单价。")
+  const visible = model.metrics.filter((m) => m.table === table.id && grants.metrics.includes(m.id))
+  const orders = visible.find((m) => m.agg === "count" && m.field === key && /^(订单量|订单数)$/.test(m.label))
+  const ticket = visible.find(
+    (m) => m.agg === "avg" && m.field === sales.field && m.label === "客单价" && m.unit === sales.unit,
+  )
+  if (!orders || !ticket || (grants.fields && !grants.fields.includes(`${table.id}.${key}`)))
+    throw new Error("量价分解需要可见且同一来源的订单量和客单价口径。")
+  const scalar = { ...plan, drivers: undefined, measures: undefined }
+  const revenue = executeScalar(model, scalar)
+  if (revenue.warning || revenue.previous === undefined)
+    throw new Error(revenue.warning || "缺少完整的对比期，不能进行量价分解。")
+  const count = executeScalar(model, { ...scalar, metric: orders.id })
+  const average = executeScalar(model, { ...scalar, metric: ticket.id })
+  // A count on order id includes null amounts while an average would skip
+  // them. Reconcile the population using the same filters and time windows.
+  const measured = executeScalar(
+    { ...model, metrics: [{ ...orders, field: sales.field }] },
+    { ...scalar, metric: orders.id },
+  )
+  if (count.previous === undefined || average.previous === undefined || !reconcile(count, measured).ok)
+    throw new Error("两期订单或销售额缺失，订单量与客单价没有使用相同的订单范围。")
+  const effects = symmetricEffects(revenue.total, revenue.previous, count.total, count.previous)
+  const notice = "订单量和客单价分别先变动一次，两种替换顺序取平均。分解解释金额差额，不能证明业务原因。"
+  const evidence = [revenue, count, average, measured]
+  const money = (value: number) => value.toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + sales.unit
+  return {
+    ...revenue,
+    plan,
+    drivers: {
+      orders: { current: count.total, previous: count.previous, effect: effects.quantity },
+      ticket: { current: average.total, previous: average.previous, effect: effects.ticket },
+      delta: effects.delta,
+      difference: effects.difference,
+      notice,
+    },
+    title: "销售额量价分解",
+    summary: `${revenue.summary}净变化 ${money(effects.delta)}，其中订单量贡献 ${money(effects.quantity)}，客单价贡献 ${money(effects.ticket)}。${notice}`,
+    sql: evidence.map((a) => a.sql).join(";\n"),
+    params: evidence.flatMap((a) => a.params),
+  }
+}
+
+// Compute the score only after matching the comparison key. An SQL LIMIT on
+// current revenue would discard smaller groups before the comparison.
+function rankChanges(plan: Plan, model: Model, metrics: Metric[]): Answer {
+  const by = plan.rankBy
+  if (!by || !plan.compare || !plan.start || !plan.end || !(plan.group || plan.grain)) {
+    throw new Error("变化排名需要指定时间、同比或环比，以及分类或时间粒度。")
+  }
+  if (metrics.length !== 1 || plan.contribution || plan.ratio || metrics[0].unit === "%")
+    throw new Error("请用一个金额、数量或均值指标比较变化，百分比指标需另行比较百分点。")
+  if (plan.limit !== undefined && (!Number.isInteger(plan.limit) || plan.limit < 1 || plan.limit > 366))
+    throw new Error("排名数量应在 1 至 366 之间。")
+  const answer = executeScalar(
+    model,
+    {
+      ...plan,
+      rankBy: undefined,
+      direction: undefined,
+      limit: undefined,
+      order: undefined,
+    },
+    true,
+  )
+  if (answer.warning || answer.previous === undefined)
+    throw new Error(answer.warning || "缺少对比期记录，无法计算变化排名。")
+  const matched = answer.rows.filter((row) => row.previous !== undefined).length
+  const keys = answer.rows.length + (answer.priorRows?.length ?? 0) - matched
+  const ranked = answer.rows
+    .flatMap((row) => {
+      if (row.previous === undefined || (by === "growth" && row.previous <= 0)) return []
+      const delta =
+        answer.metric.agg === "sum" && answer.metric.unit === "元"
+          ? sum([row.value, -row.previous])
+          : row.value - row.previous
+      const score = by === "growth" ? (delta * 100) / row.previous : delta
+      if (!Number.isFinite(score)) throw new Error("变化超出可计算范围，请缩小指标范围。")
+      if ((plan.direction === "up" && score <= 0) || (plan.direction === "down" && score >= 0)) return []
+      return [{ row, score }]
+    })
+    .sort(
+      (a, b) =>
+        (plan.order === "asc" ? a.score - b.score : b.score - a.score) ||
+        a.row.label.localeCompare(b.row.label, "zh-CN"),
+    )
+  if (!ranked.length)
+    throw new Error("没有符合方向和比较口径的分组。请检查两期是否都有记录，增长率还要求对比期大于零。")
+  const visible = ranked.slice(0, plan.limit)
+  const items = visible.map((r) => ({ label: r.row.label, score: r.score }))
+  const excluded = keys - ranked.length
+  const indicator = `${plan.compare === "year" ? "同比" : "环比"}${by === "growth" ? "增长率" : "增减额"}`
+  const first = items[0]
+  const value =
+    first.score.toLocaleString("zh-CN", { maximumFractionDigits: 2 }) +
+    (by === "growth" ? "%" : answer.metric.unit)
+  const note = excluded
+    ? `有 ${excluded} 个分组未满足两期配对${by === "growth" ? "、正基数" : ""}${plan.direction ? "、变化方向" : ""}条件。`
+    : ""
+  return {
+    ...answer,
+    plan,
+    priorRows: undefined,
+    chart: "bar",
+    rows: visible.map((r) => r.row),
+    ranking: { by, excluded, items },
+    title: `各${answer.dimension}${answer.metric.label}${indicator}排名`,
+    summary: `${first.label}的${answer.metric.label}${indicator}为 ${value}，按${plan.order === "asc" ? "升序" : "降序"}列出 ${items.length} 项。合计涵盖所有筛选命中记录。${note}`,
   }
 }
 

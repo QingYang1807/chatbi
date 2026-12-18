@@ -14,7 +14,8 @@ Environment=CHATBI_DB=/var/lib/chatbi/chatbi.sqlite
 Environment=CHATBI_DB_LIMIT_MB=1024
 Environment=CHATBI_SECURE_COOKIE=1
 Environment=CHATBI_ORIGIN=https://chatbi.qingyang.ai
-EnvironmentFile=-/etc/chatbi/runtime.env
+Environment=CHATBI_AUTH_MODE=oidc_only
+EnvironmentFile=/etc/chatbi/runtime.env
 StateDirectory=chatbi
 StateDirectoryMode=0700
 UMask=0077

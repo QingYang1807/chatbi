@@ -7,6 +7,7 @@ import {
   Download,
   FileCode2,
   GitMerge,
+  Route,
   HistoryIcon,
   KeyRound,
   Link2,
@@ -20,6 +21,7 @@ import type { Dataset, Workspace } from "../shared/app"
 import type { Metric, Table } from "../shared/model"
 import { api, download } from "./client"
 import { Modal } from "./Modal"
+import { Reasoning } from "./OntologyEvidence"
 import type { RevisionPreview } from "../shared/revisions"
 import { RevisionHistory, ModelDiff } from "./ModelDiff"
 import "./ontology.css"
@@ -43,6 +45,7 @@ const aggregations = {
 const tabs = [
   { id: "graph", label: "实体与关系", icon: Boxes },
   { id: "metrics", label: "指标口径", icon: Sigma },
+  { id: "reasoning", label: "本体推理", icon: Route },
   { id: "ossie", label: "Apache Ossie", icon: FileCode2 },
   { id: "history", label: "版本记录", icon: HistoryIcon },
 ]
@@ -54,6 +57,11 @@ const files = [
 
 export function Ontology(props: Props) {
   const [tab, setTab] = useState("graph")
+  const [question, explain] = useState<{ source: string; text: string }>()
+  function reason(text: string) {
+    explain({ source: props.data.id, text })
+    setTab("reasoning")
+  }
   const [editor, setEditor] = useState<Metric | "create" | "link">()
   const model = props.data.model
   function saved(dataset: Dataset) {
@@ -86,6 +94,13 @@ export function Ontology(props: Props) {
       </div>
       {tab === "graph" && (
         <Entities key={props.data.id} data={props.data} writable={props.writable} link={() => setEditor("link")} />
+      )}
+      {tab === "reasoning" && (
+        <Reasoning
+          key={`${props.data.id}-${props.data.version}`}
+          data={props.data}
+          initial={question?.source === props.data.id ? question.text : undefined}
+        />
       )}
       {tab === "metrics" && (
         <>
@@ -134,6 +149,14 @@ export function Ontology(props: Props) {
                     </div>
                   </div>
                   <div className="hint">别名　{metric.aliases?.join("、") || "未设置"}</div>
+                  <button
+                    className="btn"
+                    type="button"
+                    onClick={() => reason(`${metric.label}可以按哪些维度分析？`)}
+                  >
+                    <Route size={15} />
+                    查看可用维度与路径
+                  </button>
                 </article>
               )
             })}
@@ -339,6 +362,7 @@ function Editor({
             ...target,
             link: {
               source: input.source,
+              from: table.id,
               field: chosen.id,
               key: input.key,
               version: sources.find((item) => item.id === input.source)?.version,
@@ -388,9 +412,23 @@ function Editor({
           {editor === "link" ? (
             <>
               <label>
-                来源字段 · {first.label}
+                来源实体
+                <select
+                  aria-label="关联起点"
+                  value={table.id}
+                  onChange={(event) => setTableId(event.target.value)}
+                >
+                  {data.model.tables.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.label} · {t.id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                来源字段 · {table.label}
                 <select aria-label="来源字段" value={chosen.id} onChange={(event) => setField(event.target.value)}>
-                  {first.fields.map((f) => (
+                  {table.fields.map((f) => (
                     <option key={f.id} value={f.id}>
                       {f.label} · {kinds[f.type]}
                     </option>
@@ -417,7 +455,12 @@ function Editor({
               {other && (
                 <label>
                   目标唯一键 · {other.label}
-                  <select name="key" required key={`${other.id}-${chosen.id}`} defaultValue={other.key ?? ""}>
+                  <select
+                    name="key"
+                    required
+                    key={`${other.id}-${table.id}-${chosen.id}`}
+                    defaultValue={other.key ?? ""}
+                  >
                     <option value="">选择同类型字段</option>
                     {keys?.map((f) => (
                       <option key={f.id} value={f.id}>

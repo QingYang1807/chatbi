@@ -1,0 +1,169 @@
+.semantic-proof,
+.proof-explorer,
+.proof-hop,
+.proof-metric,
+.proof-trail {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.semantic-proof {
+  font-size: 14px;
+  color: var(--ink);
+  line-height: 1.7;
+}
+.semantic-proof .proof-summary {
+  font-size: 15px;
+}
+.proof-metric,
+.proof-trail {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.proof-metric {
+  gap: 7px;
+}
+.proof-top,
+.proof-column,
+.proof-counts,
+.proof-examples,
+.proof-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.proof-top {
+  justify-content: space-between;
+}
+.proof-top > span:where(:not(.proof-entity)),
+.proof-counts,
+.proof-note,
+.proof-metric small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.proof-entity,
+.proof-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.proof-entity {
+  color: var(--blue);
+}
+.proof-edge {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 8px;
+}
+.proof-guide {
+  color: #8395bb;
+}
+.proof-hop {
+  gap: 4px;
+}
+.proof-column {
+  gap: 5px 8px;
+}
+.proof-ok {
+  color: #08745b;
+}
+.proof-fields > span,
+.proof-examples > button,
+.proof-metric code {
+  display: inline-block;
+  background: var(--soft);
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: 13px;
+  white-space: normal;
+  text-align: left;
+}
+.proof-metric code {
+  color: #254fc9;
+}
+.proof-hop code {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: normal;
+}
+.proof-examples > button {
+  color: #3051a5;
+  padding: 7px 10px;
+}
+.proof-examples > button:hover {
+  background: #e8efff;
+}
+.proof-search,
+.proof-choose {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.proof-choose {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto;
+}
+.proof-choose select,
+.proof-search input {
+  min-width: 0;
+}
+.proof-choose > svg {
+  color: var(--muted);
+}
+@media (max-width: 680px) {
+  .proof-search {
+    gap: 6px;
+  }
+  .proof-search button {
+    padding-inline: 10px;
+  }
+  .proof-search button svg {
+    display: none;
+  }
+  .proof-examples {
+    flex-wrap: nowrap;
+    overflow: auto;
+    min-width: 0;
+    gap: 8px;
+  }
+  .proof-examples > button {
+    flex-shrink: 0;
+  }
+  .proof-choose {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .proof-choose > .proof-kind {
+    grid-column: 1 / -1;
+  }
+  .proof-choose > .btn {
+    padding-inline: 9px;
+  }
+  .proof-metric,
+  .proof-trail {
+    padding: 12px;
+  }
+}
+.ontology .tabs {
+  max-width: 100%;
+}
+.ontology .tabs button {
+  flex: 1 0 auto;
+}
+@media (max-width: 680px) {
+  .ontology .onto-top .tabs {
+    width: 100%;
+    gap: 2px;
+  }
+  .ontology .onto-top .tabs button {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+}

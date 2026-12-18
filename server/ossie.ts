@@ -2,6 +2,7 @@ import { Ajv2020 } from "ajv/dist/2020.js"
 import { parseDocument, stringify, visit } from "yaml"
 import type { Cell, Field, Metric, Model, Table } from "../shared/model"
 import type { Actor } from "./tenancy"
+import { relationPaths } from "../shared/ontology"
 import { metricSchema } from "./import"
 import core from "./vendor/ossie/ossie-schema.json"
 import ontology from "./vendor/ossie/ontology.json"
@@ -104,18 +105,7 @@ export function validateModel(model: Model): void {
       throw new Error(`${pointer} ${from.label} 的 ${field.label} 有外键无法匹配 ${to.label} 的主键。`)
   }
 
-  // A metric must have one path to each reachable dimension. Cycles and diamonds are ambiguous.
-  for (const table of model.tables) {
-    const seen = new Set([table.id])
-    const queue = [table.id]
-    for (const id of queue) {
-      for (const edge of model.relations.filter((edge) => edge.from === id)) {
-        if (seen.has(edge.to)) throw new Error(`/relationships 从 ${table.id} 到 ${edge.to} 存在循环或多条路径。`)
-        queue.push(edge.to)
-        seen.add(edge.to)
-      }
-    }
-  }
+  for (const table of model.tables) relationPaths(model, table.id)
   const terms = new Map<string, string>()
   if (new Set(model.metrics.map((metric) => metric.id)).size !== model.metrics.length)
     throw new Error("指标标识重复。")

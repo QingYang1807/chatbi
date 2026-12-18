@@ -30,3 +30,29 @@ export function reconcile(result: Totals, controlTotals: Totals) {
     (result.previous === undefined) === (controlTotals.previous === undefined)
   return { ok, difference, previousDifference }
 }
+
+// Average the two substitution orders of revenue = quantity * ticket.
+// Use the same integer denominator for both components until the control
+// check. Rounding the two average tickets first can fabricate a residual.
+export function symmetricEffects(current: number, previous: number, count: number, priorCount: number) {
+  if (![count, priorCount].every((n) => Number.isSafeInteger(n) && n > 0)) {
+    throw new Error("本期和对比期都须有有效订单。")
+  }
+  const scale = precision([current, previous])
+  const sales = BigInt(Math.round(current * scale))
+  const prior = BigInt(Math.round(previous * scale))
+  const a = BigInt(count)
+  const b = BigInt(priorCount)
+  const quantity = (a - b) * (sales * b + prior * a)
+  const ticket = (a + b) * (sales * b - prior * a)
+  const denominator = 2n * a * b
+  const difference = quantity + ticket - (sales - prior) * denominator
+  const value = (numerator: bigint) => Number(numerator) / Number(denominator * BigInt(scale))
+  if (difference !== 0n) throw new Error(`量价贡献差额 ${value(difference)}，已停止发布。`)
+  return {
+    quantity: value(quantity),
+    ticket: value(ticket),
+    difference: value(difference),
+    delta: sum([current, -previous]),
+  }
+}

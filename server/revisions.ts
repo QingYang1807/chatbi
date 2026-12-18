@@ -24,7 +24,7 @@ const version = z.int().positive()
 const target = z.object({ id, version })
 const yaml = z.string().min(1).max(500000)
 const bundle = z.object({ model: yaml, ontology: yaml.optional(), mapping: yaml.optional() }).strict()
-const link = z.object({ field: id, key: id, source: id, version: version.optional() })
+const link = z.object({ from: id.optional(), field: id, key: id, source: id, version: version.optional() })
 const update = z.object({ batch: sheetSchema, mode: z.enum(["append", "replace", "upsert"]) })
 const change = z.union([z.object({ metric: metricSchema }), z.object({ files: bundle }), z.object({ link })])
 
@@ -130,7 +130,7 @@ export function revisions(db: Database) {
       if (target.source === data.id) throw new Error("请选择另一份数据源作为维度。")
       const dimension = c.load(space, target.source, target.version)
       const table = { ...dimension.model.tables[0], id: `dim_${model.tables.length + 1}`, key: target.key }
-      const edge = { from: model.tables[0].id, field: target.field, to: table.id, key: target.key }
+      const edge = { from: target.from ?? model.tables[0].id, field: target.field, to: table.id, key: target.key }
       const next = { ...model, tables: [...model.tables, table], relations: [...model.relations, edge] }
       return Response.json(
         versions.stage(

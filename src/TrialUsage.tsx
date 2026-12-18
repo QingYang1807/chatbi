@@ -1,28 +1,17 @@
 import { useEffect, useState } from "react"
 import { api } from "./client"
+import { ModelBudget } from "./ModelBudget"
 import type { PilotUsage } from "../shared/session"
 
 const plans = { free: "基础试点", team: "团队试点", cancelled: "已取消" }
-type ModelUsage = {
-  limits: { dailyCalls: number; dailyCost: number; context: number; allowRemote: boolean }
-  calls: number
-  cost: number
-  tokens: number
-}
-
 export function TrialUsage() {
   const [data, set] = useState<PilotUsage>()
-  const [model, setModel] = useState<ModelUsage>()
-  const [modelError, setModelError] = useState("")
   const [error, report] = useState("")
   const [busy, wait] = useState(false)
   useEffect(() => {
     api<PilotUsage>("usage")
       .then(set)
       .catch((e: Error) => report(e.message))
-    api<ModelUsage>("model-usage")
-      .then(setModel)
-      .catch((e: Error) => setModelError(e.message))
   }, [])
   if (!data) return <p className={error ? "error" : "hint"}>{error || "正在加载用量…"}</p>
   const rows = [
@@ -64,38 +53,7 @@ export function TrialUsage() {
           </p>
         )}
       </div>
-      {model ? (
-        <section className="panel stack" aria-label="模型预算">
-          <div className="spread">
-            <b>今日模型预算</b>
-            <span className="hint">{model.limits.allowRemote ? "允许远程模型" : "仅限本地模型"}</span>
-          </div>
-          <dl className="stack">
-            <div className="spread">
-              <dt>模型调用</dt>
-              <dd>
-                {model.calls} / {model.limits.dailyCalls} 次
-              </dd>
-            </div>
-            <div className="spread">
-              <dt>预估费用</dt>
-              <dd>
-                ¥{model.cost.toFixed(6)} / ¥{model.limits.dailyCost}
-              </dd>
-            </div>
-            <div className="spread">
-              <dt>累计用量</dt>
-              <dd>{model.tokens.toLocaleString("zh-CN")} tokens</dd>
-            </div>
-          </dl>
-          <p className="hint">
-            单次上下文上限 {model.limits.context.toLocaleString("zh-CN")} tokens。按 UTC
-            每日重置，费用为人民币估算，含预留。
-          </p>
-        </section>
-      ) : (
-        <p className={modelError ? "error" : "hint"}>{modelError || "正在加载模型预算…"}</p>
-      )}
+      <ModelBudget />
       <dl className="stack">
         {rows.map((row) => (
           <div key={row[0]} className="spread">

@@ -4,8 +4,7 @@ import type { Workspace, Card } from "../shared/app"
 import type { Inbox, Report, Subscription } from "../shared/reports"
 import { api, measure } from "./client"
 import { Modal } from "./Modal"
-import { Plot } from "./Plot"
-import { Donut } from "./Donut"
+import { Chart } from "./Chart"
 import "./board.css"
 
 const time = (value: number, zone?: string) =>
@@ -213,11 +212,7 @@ export function Board(p: {
                       {a.plan.relative} {a.plan.start} — {a.plan.end}
                     </p>
                   )}
-                  {a.chart === "pie" ? (
-                    <Donut answer={a} />
-                  ) : (
-                    a.chart !== "number" && <Plot answer={a} style={a.chart} small />
-                  )}
+                  <Chart answer={a} kind={a.visual ?? a.chart} small />
                   {a.measures && (
                     <div className="mini-metrics">
                       {a.measures.slice(1).map((m) => (

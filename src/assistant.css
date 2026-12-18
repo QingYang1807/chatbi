@@ -1,0 +1,248 @@
+.assistant-modes,
+.mode-set,
+.viz-caption button,
+.note-tools button,
+.interpret {
+  display: flex;
+  align-items: center;
+}
+.assistant-modes {
+  justify-content: space-between;
+  gap: 5px;
+  margin-bottom: 13px;
+}
+.mode-set {
+  gap: 3px;
+}
+.mode-set button,
+.assistant-modes select,
+.switch-chart select {
+  background: none;
+  border: 0;
+  color: #63718b;
+  font-weight: 500;
+  font-size: 12px;
+  width: auto;
+  min-height: 26px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.mode-set button[aria-pressed="true"],
+.interpret {
+  background: #edf2ff;
+  color: #3456d6;
+}
+.assistant-modes select {
+  background: #f5f7fc;
+  padding: 4px 7px;
+  max-width: 125px;
+}
+.interpret {
+  font-size: 13px;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  margin-top: 14px;
+}
+.interpret:hover {
+  background: #e3eafe;
+}
+.response .semantic-proof {
+  margin-top: 12px;
+}
+.analysis-text {
+  line-height: 1.88;
+  color: #30405c;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  margin-top: 12px;
+}
+.analysis-text :is(p, ul, ol, pre, table, blockquote) {
+  margin: 8px 0 14px;
+}
+.analysis-text :is(h1, h2, h3, h4) {
+  font-size: 16px;
+  font-weight: 650;
+  margin: 15px 0 4px;
+  letter-spacing: 0;
+}
+.analysis-text :is(ol, ul) {
+  padding-left: 23px;
+}
+.analysis-text table {
+  display: block;
+  overflow-x: auto;
+}
+.analysis-text pre {
+  overflow: auto;
+  white-space: pre;
+  background: #f3f6fd;
+  color: #233856;
+  border-radius: 12px;
+  padding: 15px;
+}
+.analysis-text code {
+  font-size: 13px;
+}
+.analysis-text details {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 14px;
+  margin-top: 12px;
+  line-height: 1.65;
+  font-size: 13px;
+}
+.analysis-text summary {
+  cursor: pointer;
+  color: var(--blue);
+}
+.note-tools,
+.viz-caption {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.note-tools span {
+  margin-right: auto;
+}
+.viz-caption button,
+.note-tools button {
+  color: #536787;
+  gap: 4px;
+  font-size: 12px;
+}
+.viz-caption button svg,
+.note-tools button svg,
+button.interpret svg {
+  width: 15px;
+  height: 15px;
+}
+.switch-chart select {
+  padding: 3px 2px;
+  max-width: 122px;
+  font-size: 11px;
+}
+.viz {
+  margin-top: 16px;
+  min-width: 0;
+}
+.drivers {
+  margin-top: 12px;
+}
+.drivers p {
+  margin-top: 10px;
+}
+.report-card {
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .assistant-modes {
+    margin-left: -4px;
+    margin-right: -4px;
+    gap: 0;
+  }
+  .mode-set {
+    gap: 0;
+  }
+  .mode-set button {
+    padding: 4px 6px;
+    font-size: 11px;
+  }
+  .assistant-modes select {
+    font-size: 11px;
+    max-width: 91px;
+    padding: 3px;
+  }
+  .plot-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .switch-chart select {
+    max-width: 108px;
+  }
+  .analysis-text {
+    font-size: 14px;
+  }
+  .note-tools {
+    gap: 7px;
+  }
+  .note-tools span {
+    width: 100%;
+  }
+}
+.breakdown {
+  margin-top: 22px;
+}
+.breakdown > .hint {
+  margin: 7px 0 14px;
+}
+.breakdown > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(198px, 100%), 1fr));
+  gap: 10px;
+}
+.breakdown article {
+  border: 1px solid var(--line);
+  padding: 12px 16px;
+  border-radius: 14px;
+  min-width: 0;
+}
+.breakdown article header {
+  padding: 0;
+  border: 0;
+  height: auto;
+  min-height: 24px;
+  display: flex;
+  justify-content: space-between;
+}
+.breakdown header button {
+  font-size: 12px;
+  color: var(--blue);
+  gap: 3px;
+}
+.breakdown article div {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px;
+  font-size: 12px;
+}
+.breakdown article span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.breakdown article i {
+  position: relative;
+  grid-column: 1 / -1;
+  background: #f3f6fc;
+  height: 5px;
+  border-radius: 4px;
+}
+.breakdown i em {
+  display: block;
+  border-radius: 4px;
+  height: 100%;
+  position: absolute;
+}
+.response > div:last-child {
+  min-width: 0;
+  flex: 1;
+}
+
+.stats {
+  margin-top: 14px;
+  font-size: 13px;
+  color: #65718a;
+  line-height: 1.8;
+}
+.stats summary {
+  cursor: pointer;
+  color: #3f5aba;
+}
+.stats p {
+  margin-top: 5px;
+}

@@ -25,7 +25,7 @@ async function exercise(page: Page, width: number, base: string) {
       : route.abort(),
   )
   await page.goto(base)
-  await page.locator(".analysis-card").first().waitFor()
+  await page.getByRole("button", { name: "导入数据", exact: true }).waitFor()
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click()
   async function navigate(name: string) {
     if (width < 700) await click("展开导航")
@@ -45,6 +45,21 @@ async function exercise(page: Page, width: number, base: string) {
       .getByLabel("选择文件")
       .setInputFiles({ name: "物流.csv", mimeType: "text/csv", buffer: Buffer.from(csv) })
   }
+  await navigate("业务本体")
+  await click("本体推理")
+  await page.getByText("orders.customer_id = customers.id", { exact: true }).waitFor()
+  await capture("reasoning")
+  await click("地区能唯一确定城市吗？")
+  await page.getByText("冲突 7 个", { exact: true }).waitFor()
+  await capture("dependency")
+  await page.getByLabel("终点实体").selectOption("products")
+  await click("验证路径")
+  await page.getByText("orders.product_id = products.id", { exact: true }).waitFor()
+  await page.getByLabel("检查方式").selectOption("field")
+  await page.getByLabel("已知字段").selectOption("customers.city")
+  await page.getByLabel("待验证字段").selectOption("customers.region")
+  await click("检查依赖")
+  await page.getByText("冲突 0 个", { exact: true }).waitFor()
   await navigate("数据源")
   const dirty = "编号,日期,运费\n001,2026-02-01,12.5\n002,2026-02-31,30"
   if (width >= 700) {

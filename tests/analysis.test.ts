@@ -77,6 +77,34 @@ describe("独立的六笔订单验收数据", () => {
     const why = await ask(model, "今年销售额为什么下降，按品类分析")
     expect(why.contribution?.notice).toContain("未下降")
   })
+  test("订单量与客单价按两种替换顺序平均，独立总数对账", async () => {
+    const change = await ask(model, "今年销售额同比变化，拆成订单量和客单价两个因素")
+    expect(change.drivers).toMatchObject({
+      orders: { current: 4, previous: 2, effect: 262.5 },
+      ticket: { current: 112.5, previous: 150, effect: -112.5 },
+      delta: 150,
+      difference: 0,
+    })
+    expect(change.total).toBe(450)
+    expect(change.previous).toBe(300)
+    expect(execute(model, change.plan).drivers).toEqual(change.drivers)
+    const region = await ask(model, "只看华东", change.plan)
+    expect(region.drivers?.delta).toBe(300)
+    expect(region.drivers?.orders.effect).toBeCloseTo(700 / 3)
+    expect(region.drivers?.ticket.effect).toBeCloseTo(200 / 3)
+    expect((await ask(model, "取消量价分解", change.plan)).drivers).toBeUndefined()
+    const missing = {
+      ...model,
+      tables: [
+        { ...model.tables[0], rows: model.tables[0].rows.map((r, i) => (i === 3 ? { ...r, c6: null } : r)) },
+        model.tables[1],
+      ],
+    }
+    await expect(ask(missing, "今年销售额同比量价分解")).rejects.toThrow()
+    await expect(ask(model, "今年毛利润同比量价分解")).rejects.toThrow()
+    await expect(ask(model, "今年各地区销售额同比量价分解")).rejects.toThrow()
+    await expect(ask(model, "今年销售额量价分解")).rejects.toThrow()
+  })
   test("键并集保留两边无记录，缺失来源、零分母、缺月和多币种不发布错误数字", async () => {
     const sample = (values: number[]) => ({
       ...model,

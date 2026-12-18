@@ -1,0 +1,72 @@
+{
+  "generatedAt": "2026-12-18T12:57:02.017Z",
+  "fingerprint": "dbb3e729fd912631415862768c764343b3b653799a479106fb71613e0f89b5c6",
+  "source": "14 笔自拟分销样本，独立编写问题与预期，无真实客户数据。",
+  "mode": "rules",
+  "modelCalls": 0,
+  "all": {
+    "total": 56,
+    "answerable": 43,
+    "both": 34,
+    "semantic": 34,
+    "numeric": 34,
+    "covered": 34,
+    "expectedRefusal": 13,
+    "refused": 13,
+    "unexpectedAnswers": 0,
+    "errors": 0,
+    "p50ms": 0.15,
+    "p95ms": 0.49,
+    "misses": [
+      44,
+      45,
+      46,
+      47,
+      49,
+      50,
+      51,
+      52,
+      53
+    ]
+  },
+  "development": {
+    "total": 43,
+    "answerable": 33,
+    "both": 33,
+    "semantic": 33,
+    "numeric": 33,
+    "covered": 33,
+    "expectedRefusal": 10,
+    "refused": 10,
+    "unexpectedAnswers": 0,
+    "errors": 0,
+    "p50ms": 0.19,
+    "p95ms": 0.49,
+    "misses": []
+  },
+  "holdout": {
+    "total": 13,
+    "answerable": 10,
+    "both": 1,
+    "semantic": 1,
+    "numeric": 1,
+    "covered": 1,
+    "expectedRefusal": 3,
+    "refused": 3,
+    "unexpectedAnswers": 0,
+    "errors": 0,
+    "p50ms": 0.02,
+    "p95ms": 0.18,
+    "misses": [
+      44,
+      45,
+      46,
+      47,
+      49,
+      50,
+      51,
+      52,
+      53
+    ]
+  }
+}

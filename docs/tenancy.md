@@ -1,6 +1,10 @@
 # 账号、团队与数据边界
 
-## 保留当前数据
+## 清扬统一身份认证
+
+启用统一认证时，页面与 API 都要求有效清扬会话。首次登录建立独立个人空间，再次登录保留数据与团队成员关系。密码、恢复与统一登出由清扬身份中心处理。详见[清扬账号接入说明](identity.md)。
+
+## 本地模式保留当前数据
 
 首次打开应用会创建一个访客账号和独立个人空间。浏览器只保管会话 Cookie。导入数据、问答和看板保存在服务端 SQLite 中，重启服务后仍可通过有效会话访问。
 
@@ -35,11 +39,11 @@
 
 默认监听 `127.0.0.1`。数据库文件由 `CHATBI_DB` 指定，默认是 `.data/chatbi.sqlite`，需放在持久化磁盘。数据与审计记录没有应用层加密。限制数据库目录访问，备份时使用 SQLite 一致性备份或停服后完整复制数据目录，并在独立位置验证恢复。
 
-若 HTTPS 在反向代理终止，将 `CHATBI_SECURE_COOKIE=1`，`CHATBI_ORIGIN` 设为浏览器访问的完整来源，如 `https://chatbi.example.com`，末尾不加斜杠。HTTPS 会话使用 `__Host-chatbi` Cookie，标记为 Secure、HttpOnly、SameSite=Strict。反向代理不要缓存 API、记录 Cookie、邀请码或鉴权请求体。参见 [OWASP 会话管理指南](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)。
+若 HTTPS 在反向代理终止，将 `CHATBI_SECURE_COOKIE=1`，`CHATBI_ORIGIN` 设为浏览器访问的完整来源，如 `https://chatbi.example.com`，末尾不加斜杠。本地模式的 HTTPS 会话使用 `__Host-chatbi` Cookie，标记为 Secure、HttpOnly、SameSite=Strict。反向代理不要缓存 API、记录 Cookie、邀请码或鉴权请求体。参见 [OWASP 会话管理指南](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html)。
 
 服务端仅保存会话令牌与邀请码的摘要。密码长度为 10 至 128 个字符，通过 [Bun.password](https://bun.com/docs/runtime/hashing) 使用 Argon2id 加盐散列，参数为 19 MiB 内存与 2 次迭代，对应 [OWASP 密码存储指南](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)中的一个配置。已注册账号在 10 分钟窗口内最多尝试登录 8 次，成功后重置。鉴权和团队请求的 JSON 正文上限为 4 KiB。
 
-该版本适合受控试用。开放公网前仍需规划访客与注册限流、存储配额、过期访客数据清理、邮箱验证、邮件找回、异地加密备份与隐私合规。过期会话不再授予访问权限，当前版本不会自动清除其数据。未接入企业 SSO、MFA、真实支付或独立安全审计。试点额度、恢复演练及上限见[试点说明](pilot.md)。
+该版本适合受控试用。开放公网前仍需规划访客与注册限流、存储配额、过期访客数据清理、邮箱验证、邮件找回、异地加密备份与隐私合规。过期会话不再授予访问权限，当前版本不会自动清除其数据。已支持清扬统一登录，尚未验证客户侧 MFA、真实支付或独立安全审计。试点额度、恢复演练及上限见[试点说明](pilot.md)。
 
 ## 验证
 

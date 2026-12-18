@@ -37,13 +37,20 @@ const server = Bun.serve({
     const path = new URL(req.url).pathname
     if (path === "/healthz") return Response.json({ status: "ok" })
     if (path.startsWith("/api/")) return route(req)
+    const denied = await route.gate(req)
+    if (denied) return denied
     if (path !== "/" && !/^\/(assets\/[A-Za-z0-9_\-.]+|icon.svg|index.html)$/.test(path))
       return new Response("Not found", { status: 404 })
     const asset = Bun.file(join("dist", path === "/" ? "/index.html" : path))
     if (!(await asset.exists())) return new Response("Run bun run build", { status: 404 })
     return new Response(asset, {
       headers: {
-        "Cache-Control": path.startsWith("/assets/") ? "public,max-age=31536000,immutable" : "no-cache",
+        "Cache-Control":
+          process.env.CHATBI_AUTH_MODE === "oidc_only"
+            ? "private, no-store"
+            : path.startsWith("/assets/")
+              ? "public,max-age=31536000,immutable"
+              : "no-cache",
         "Content-Security-Policy":
           "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; frame-ancestors 'none'",
         "X-Content-Type-Options": "nosniff",

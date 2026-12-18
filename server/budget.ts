@@ -30,15 +30,26 @@ export function setBudget(space: string, limits: Limits, db = local) {
   ])
 }
 
+export function deploymentLimits() {
+  const env = process.env.CHATBI_MODEL_LIMITS
+  return env ? schema.parse(JSON.parse(env)) : defaults
+}
 export function budgetUsage(space: string, db = local) {
   const row = db.query<{ limits: string }, [string]>("SELECT limits FROM model_limits WHERE space=?").get(space)
+  const limits = deploymentLimits()
+  const cap = row ? schema.parse(JSON.parse(row.limits)) : limits
   const usage = db
     .query<{ calls: number; tokens: number; cost: number }, [string]>(
       `SELECT COUNT(*) calls,COALESCE(SUM(tokens),0) tokens,COALESCE(SUM(cost),0) cost FROM model_usage WHERE space=? AND day=date('now')`,
     )
     .get(space)
   return {
-    limits: row ? schema.parse(JSON.parse(row.limits)) : defaults,
+    limits: {
+      allowRemote: limits.allowRemote && cap.allowRemote,
+      dailyCalls: Math.min(limits.dailyCalls, cap.dailyCalls),
+      dailyCost: Math.min(limits.dailyCost, cap.dailyCost),
+      context: Math.min(limits.context, cap.context),
+    },
     calls: usage?.calls ?? 0,
     tokens: usage?.tokens ?? 0,
     cost: usage?.cost ?? 0,

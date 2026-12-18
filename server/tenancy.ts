@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite"
 import { z } from "zod"
 import type { AuditEvent, Member, Role, Session, Space } from "../shared/session"
 import { setAccess } from "./access"
+import { identity, redirect, failed, message, type Identity } from "./identity"
 
 export type Actor = {
   userId: string
@@ -79,7 +80,17 @@ export function tenancy(db: Database) {
       user_id TEXT PRIMARY KEY REFERENCES auth_users(id),
       hash TEXT NOT NULL UNIQUE
     );
+    CREATE TABLE IF NOT EXISTS auth_identities (
+      issuer TEXT NOT NULL, subject TEXT NOT NULL,
+      user_id TEXT NOT NULL UNIQUE REFERENCES auth_users(id),
+      email TEXT, PRIMARY KEY(issuer,subject)
+    );
+    CREATE TABLE IF NOT EXISTS auth_identity_sessions (
+      hash TEXT PRIMARY KEY REFERENCES auth_sessions(hash) ON DELETE CASCADE,
+      client TEXT NOT NULL
+    );
   `)
+  const provider = identity(db)
 
   function audit(actor: Actor, action: string, detail = "") {
     db.run("INSERT INTO auth_events(space_id,user_id,action,detail,at) VALUES(?,?,?,?,?)", [
@@ -94,22 +105,41 @@ export function tenancy(db: Database) {
   function lookup(hash: string) {
     const row = db
       .query<
-        { userId: string; spaceId: string; email: string | null; role: Role; revision: string },
+        {
+          userId: string
+          spaceId: string
+          email: string | null
+          role: Role
+          revision: string
+          issuer: string | null
+          subject: string | null
+          client: string | null
+        },
         [string, number]
       >(`
-      SELECT s.user_id AS userId, s.space_id AS spaceId, u.email,
+      SELECT s.user_id AS userId, s.space_id AS spaceId, u.email, i.issuer,i.subject,login.client,
         CASE WHEN a.policy IS NULL THEN m.role ELSE 'viewer' END AS role, coalesce(a.revision,'0') AS revision
       FROM auth_sessions s JOIN auth_members m USING(user_id,space_id)
       LEFT JOIN auth_access a USING(user_id,space_id)
       JOIN auth_users u ON u.id = s.user_id
+      LEFT JOIN auth_identities i ON i.user_id=s.user_id
+      LEFT JOIN auth_identity_sessions login ON login.hash=s.hash
       WHERE s.hash = ? AND s.expires_at > ?`)
       .get(hash, Date.now())
+    if (
+      provider &&
+      (row?.issuer !== provider.issuer ||
+        row.client !== provider.client ||
+        (provider.subject && row.subject !== provider.subject))
+    )
+      return
+    if (!provider && row?.client) return
     if (row)
       return {
         userId: row.userId,
         spaceId: row.spaceId,
         role: row.role,
-        guest: row.email === null,
+        guest: !provider && row.email === null,
         revision: row.revision,
       }
   }
@@ -129,7 +159,7 @@ export function tenancy(db: Database) {
   function session(userId: string, spaceId?: string): Session {
     const user = db
       .query<{ id: string; name: string; email: string | null }, [string]>(
-        "SELECT id,name,email FROM auth_users WHERE id = ?",
+        "SELECT u.id,u.name,coalesce(u.email,i.email) email FROM auth_users u LEFT JOIN auth_identities i ON u.id=i.user_id WHERE u.id = ?",
       )
       .get(userId)
     const spaces = db
@@ -143,7 +173,12 @@ export function tenancy(db: Database) {
       .map((item) => ({ ...item, restricted: Boolean(item.restricted) }))
     const space = spaces.find((s) => (spaceId ? s.id === spaceId : s.kind === "personal"))
     if (!user || !space) fail(403, "无权访问该空间")
-    return { user: { ...user, guest: user.email === null }, space, spaces }
+    return {
+      user: { ...user, guest: !provider && user.email === null },
+      space,
+      spaces,
+      ...(provider ? { provider: "qingyang" as const } : {}),
+    }
   }
 
   function createSpace(userId: string, label: string, kind: Space["kind"]) {
@@ -154,7 +189,7 @@ export function tenancy(db: Database) {
   }
 
   // Rotate on registration, login and logout. Only a fresh guest gets a new personal space.
-  function rotate(req: Request, userId?: string) {
+  function issue(req: Request, userId?: string) {
     const id = userId ?? crypto.randomUUID()
     if (!userId) {
       db.run("INSERT INTO auth_users(id,name) VALUES(?, '访客')", [id])
@@ -163,21 +198,78 @@ export function tenancy(db: Database) {
     const data = session(id)
     const token = crypto.randomUUID()
     const secure = isSecure(req)
+    const lifetime = provider ? 8 * 60 * 60 : sessionSeconds
     const cookie = new Bun.Cookie(cookieName(req), token, {
       secure,
       httpOnly: true,
-      sameSite: "strict",
-      maxAge: sessionSeconds,
+      sameSite: provider ? "lax" : "strict",
+      maxAge: lifetime,
       path: "/",
     })
     db.run("DELETE FROM auth_sessions WHERE hash = ?", [cookieHash(req)])
+    const hash = Bun.SHA256.hash(token, "hex")
     db.run("INSERT INTO auth_sessions(hash,user_id,space_id,expires_at) VALUES(?,?,?,?)", [
-      Bun.SHA256.hash(token, "hex"),
+      hash,
       id,
       data.space.id,
-      Date.now() + sessionSeconds * 1000,
+      Date.now() + lifetime * 1000,
     ])
-    return json(data, cookie.toString())
+    if (provider) db.run("INSERT INTO auth_identity_sessions(hash,client) VALUES(?,?)", [hash, provider.client])
+    return { data, cookie: cookie.toString() }
+  }
+
+  function rotate(req: Request, userId?: string) {
+    const issued = issue(req, userId)
+    return json(issued.data, issued.cookie)
+  }
+
+  function signIn(req: Request, profile: Identity) {
+    return db
+      .transaction(() => {
+        const bound = db
+          .query<{ user_id: string }, [string, string]>(
+            "SELECT user_id FROM auth_identities WHERE issuer=? AND subject=?",
+          )
+          .get(profile.issuer, profile.subject)
+        const id = bound?.user_id ?? crypto.randomUUID()
+        if (!bound) {
+          // A matching email cannot prove control of an existing local password account.
+          if (profile.email && db.query("SELECT 1 FROM auth_users WHERE email=?").get(profile.email))
+            throw new Error("Existing local identity requires separate verification")
+          db.run("INSERT INTO auth_users(id,name) VALUES(?,?)", [id, profile.name])
+          db.run("INSERT INTO auth_identities(issuer,subject,user_id,email) VALUES(?,?,?,?)", [
+            profile.issuer,
+            profile.subject,
+            id,
+            profile.email,
+          ])
+          createSpace(id, "个人空间", "personal")
+        }
+        if (bound) {
+          db.run("UPDATE auth_users SET name=? WHERE id=?", [profile.name, id])
+          db.run("UPDATE auth_identities SET email=? WHERE user_id=?", [profile.email, id])
+        }
+        const issued = issue(req, id)
+        audit(
+          { userId: id, spaceId: issued.data.space.id, guest: false, role: "owner" },
+          bound ? "清扬账号登录" : "绑定清扬账号",
+        )
+        return issued.cookie
+      })
+      .immediate()
+  }
+
+  async function gate(req: Request) {
+    if (!provider) return
+    const path = new URL(req.url).pathname
+    if (!path.startsWith("/auth/")) return lookup(cookieHash(req)) ? undefined : redirect("/auth/login")
+    if (req.method !== "GET") return new Response(null, { status: 405 })
+    if (path === "/auth/login")
+      return provider.start().catch(() => message(503, "身份服务暂时不可用", "请稍后尝试登录。"))
+    if (path === "/auth/callback") return provider.complete(req, (profile) => signIn(req, profile)).catch(failed)
+    if (path === "/auth/logged-out")
+      return message(200, "已退出 ChatBI", "当前 ChatBI 会话已结束。你可以使用清扬账号重新登录。")
+    return new Response(null, { status: 404 })
   }
 
   async function authenticate(req: Request, input: unknown, register: boolean) {
@@ -338,6 +430,29 @@ export function tenancy(db: Database) {
 
   async function handle(req: Request): Promise<Response | undefined> {
     const path = new URL(req.url).pathname
+    if (provider) {
+      const actor = lookup(cookieHash(req))
+      if (!actor) return json({ error: "请先使用清扬账号登录。", login: "/auth/login" }, undefined, 401)
+      if (req.method === "POST" && path === "/api/auth/logout") {
+        if (req.headers.get("origin") !== provider.origin) fail(403, "请从当前站点退出登录")
+        const input = await readBody(req)
+        requireAccess(req)
+        db.run("DELETE FROM auth_sessions WHERE hash=?", [cookieHash(req)])
+        audit(actor, "退出清扬账号")
+        const local = "/auth/logged-out"
+        const location = input.global === true ? await provider.logout().catch(() => local) : local
+        const cookie = new Bun.Cookie(cookieName(req), "", {
+          httpOnly: true,
+          secure: isSecure(req),
+          sameSite: "lax",
+          path: "/",
+          maxAge: 0,
+        })
+        return json({ redirect: location }, cookie.toString())
+      }
+      if (path.startsWith("/api/auth/") && !(req.method === "GET" && path === "/api/auth/session"))
+        fail(403, "请通过清扬身份中心管理账号")
+    }
     if (!path.startsWith("/api/auth/") && !path.startsWith("/api/spaces/")) return
     if (req.method === "GET" && path === "/api/auth/session") {
       const actor = lookup(cookieHash(req))
@@ -420,7 +535,7 @@ export function tenancy(db: Database) {
     return db.transaction(() => change(req, path, data))()
   }
 
-  return { handle, require: requireAccess, audit }
+  return { handle, require: requireAccess, audit, gate }
 }
 
 function isSecure(req: Request) {
@@ -446,10 +561,10 @@ async function readBody(req: Request) {
   return data as Record<string, unknown>
 }
 
-function json(data: unknown, cookie?: string) {
+function json(data: unknown, cookie?: string, status = 200) {
   const headers = new Headers({ "Cache-Control": "no-store" })
   if (cookie) headers.set("Set-Cookie", cookie)
-  return Response.json(data, { headers })
+  return Response.json(data, { headers, status })
 }
 
 function fail(status: number, error: string): never {

@@ -10,6 +10,7 @@ if ! id chatbi >/dev/null 2>&1; then
 fi
 install -d -m 700 -o chatbi -g chatbi /var/lib/chatbi
 install -d -m 700 /etc/chatbi
+[[ -s /etc/chatbi/runtime.env ]] || { echo "Configure ChatBI authentication before deployment"; exit 1; }
 old=$(readlink -f "$root/current" || true)
 if [[ -f /var/lib/chatbi/chatbi.sqlite ]]; then
   runuser -u chatbi -- python3 "$release/ops/backup.py"
@@ -51,7 +52,12 @@ systemctl reload nginx
 # The previous Nginx workers can serve requests briefly during a reload.
 check_site(){
   for attempt in {1..12}; do
-    if curl -sfk --max-time 5 --resolve chatbi.qingyang.ai:443:127.0.0.1 https://chatbi.qingyang.ai/ | grep -q 'ChatBI · 智能问数'; then
+    if grep -qs '^CHATBI_AUTH_MODE=oidc_only$' /etc/chatbi/runtime.env; then
+      local root_status session_status
+      root_status=$(curl -sk --max-time 5 --resolve chatbi.qingyang.ai:443:127.0.0.1 -o /dev/null -w '%{http_code}' https://chatbi.qingyang.ai/ || true)
+      session_status=$(curl -sk --max-time 5 --resolve chatbi.qingyang.ai:443:127.0.0.1 -o /dev/null -w '%{http_code}' https://chatbi.qingyang.ai/api/auth/session || true)
+      if [[ $root_status == 302 && $session_status == 401 ]]; then return 0; fi
+    elif curl -sfk --max-time 5 --resolve chatbi.qingyang.ai:443:127.0.0.1 https://chatbi.qingyang.ai/ | grep -q 'ChatBI · 智能问数'; then
       return 0
     fi
     sleep 1

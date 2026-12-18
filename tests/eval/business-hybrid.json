@@ -1,0 +1,64 @@
+{
+  "generatedAt": "2026-12-18T13:03:56.258Z",
+  "fingerprint": "dbb3e729fd912631415862768c764343b3b653799a479106fb71613e0f89b5c6",
+  "source": "14 笔自拟分销样本。56 道题均已用于公开回归。原先的留出分区仅用于核对前后变化，不能代表新业务。",
+  "mode": "hybrid",
+  "modelCalls": 5,
+  "model": "Ollama qwen3.5:9b",
+  "usage": {
+    "limits": {
+      "allowRemote": false,
+      "dailyCalls": 200,
+      "dailyCost": 0,
+      "context": 4096
+    },
+    "calls": 5,
+    "tokens": 1246,
+    "cost": 0
+  },
+  "all": {
+    "total": 56,
+    "answerable": 43,
+    "both": 43,
+    "semantic": 43,
+    "numeric": 43,
+    "covered": 43,
+    "expectedRefusal": 13,
+    "refused": 13,
+    "unexpectedAnswers": 0,
+    "errors": 0,
+    "p50ms": 0.29,
+    "p95ms": 154.69,
+    "misses": []
+  },
+  "development": {
+    "total": 43,
+    "answerable": 33,
+    "both": 33,
+    "semantic": 33,
+    "numeric": 33,
+    "covered": 33,
+    "expectedRefusal": 10,
+    "refused": 10,
+    "unexpectedAnswers": 0,
+    "errors": 0,
+    "p50ms": 0.27,
+    "p95ms": 154.69,
+    "misses": []
+  },
+  "formerHoldout": {
+    "total": 13,
+    "answerable": 10,
+    "both": 10,
+    "semantic": 10,
+    "numeric": 10,
+    "covered": 10,
+    "expectedRefusal": 3,
+    "refused": 3,
+    "unexpectedAnswers": 0,
+    "errors": 0,
+    "p50ms": 0.51,
+    "p95ms": 78.98,
+    "misses": []
+  }
+}

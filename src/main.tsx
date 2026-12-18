@@ -39,7 +39,8 @@ import type {
   ConversationNode,
 } from "../shared/app"
 import type { Session } from "../shared/session"
-import type { Plan, Answer } from "../shared/model"
+import type { Kind } from "../shared/visual"
+import type { Plan, Mode, Provider } from "../shared/model"
 import { Account } from "./Account"
 import { AnswerView } from "./AnswerView"
 import { Builder } from "./Builder"
@@ -52,6 +53,7 @@ import { Clarification } from "./Clarification"
 import { api, setSpace, ApiError, exportCsv } from "./client"
 import "./style.css"
 import "./dialogue.css"
+import "./assistant.css"
 
 const pages = [
   { id: "chat", label: "智能问数", icon: MessageCircle },
@@ -71,6 +73,8 @@ function App({ session }: { session: Session }) {
   const [thread, selectThread] = useState<string | null>(null)
   const [example, mark] = useState("")
   const [nodes, tree] = useState<ConversationNode[]>([])
+  const [mode, selectMode] = useState<Mode>("auto")
+  const [provider, selectProvider] = useState<Provider>()
   const [editing, edit] = useState<Entry>()
   const [choices, clarify] = useState<string[]>([])
   const [pending, setPending] = useState("")
@@ -85,7 +89,7 @@ function App({ session }: { session: Session }) {
   const [dropped, drop] = useState<File>()
   const [mobile, menu] = useState(false)
   const [collapsed, hide] = useState(false)
-  const [pin, savePin] = useState<{ item: Entry; chart: Answer["chart"] }>()
+  const [pin, savePin] = useState<{ item: Entry; chart: Kind }>()
   const [deletion, setDelete] = useState<{ path: string; id: string; label: string }>()
   const opener = useRef<HTMLButtonElement>(null)
   const dismiss = useRef<HTMLButtonElement>(null)
@@ -205,6 +209,7 @@ function App({ session }: { session: Session }) {
     retry.current = undefined
     edit(undefined)
     tree([])
+    selectMode("auto")
     clarify([])
     busy(false)
     report("")
@@ -248,6 +253,7 @@ function App({ session }: { session: Session }) {
     selectThread(item.id)
     update(entries.trail)
     tree(entries.nodes)
+    if (entries.trail.at(-1)?.answer.narrative?.kind === "chat") selectMode("chat")
     go("chat")
     toLast()
   }
@@ -290,7 +296,13 @@ function App({ session }: { session: Session }) {
     compose(pending)
     notify("已停止等待，可修改问题后再发送")
   }
-  async function run(text: string, plan?: Plan, sample?: Dataset, requestId = crypto.randomUUID()) {
+  async function run(
+    text: string,
+    plan?: Plan,
+    sample?: Dataset,
+    requestId = crypto.randomUUID(),
+    intent: Mode = mode,
+  ) {
     const source = sample ?? data
     if (!text.trim() || !source || (!sample && running)) return
     const move = text.trim().replace(/[。！!?？]/g, "")
@@ -319,13 +331,15 @@ function App({ session }: { session: Session }) {
     retry.current = undefined
     open("")
     write("")
-    const parent = !sample ? context : undefined
+    const parent = !sample && (thread || intent !== "chat") ? context : undefined
     const query = {
       id: source.id,
       version: source.version,
       question: text.trim(),
       thread: sample ? null : thread,
       requestId,
+      mode: sample || plan ? "data" : intent,
+      provider: provider ?? work?.providers?.[0],
       plan,
       preview: !!sample,
       parent: thread && !sample ? (parent?.id ?? null) : undefined,
@@ -337,13 +351,14 @@ function App({ session }: { session: Session }) {
         compose(text)
         report(e.message)
         if (e instanceof ApiError) clarify(e.choices)
-        retry.current = () => run(text, plan, sample, requestId)
+        retry.current = () => run(text, plan, sample, requestId, intent)
         busy(false)
       }
     })
     if (!result || seq !== latest.current) return
     const prefix = parent && thread ? list.slice(0, list.indexOf(parent) + 1) : result.carry ? [result.carry] : []
     update([...prefix, result.item])
+    if (result.item.answer.narrative?.kind === "insight") selectMode("auto")
     if (result.thread) {
       const next = [
         ...(thread ? nodes : []),
@@ -392,15 +407,19 @@ function App({ session }: { session: Session }) {
   const metric = data.model.metrics[0]
   const catalog = [...data.model.metrics, ...(data.derived ?? [])]
   const suggestions =
-    !restricted && retail && data.version === 1
-      ? last
-        ? ["按地区拆解", "今年各渠道销售额占比", "今年各品类销售额同比增长贡献"]
-        : samples.map((s) => s.question)
-      : [
-          metric.label,
-          ...groups.slice(0, 2).map((g) => `${metric.label}按${g.label}分组`),
-          ...data.model.metrics.slice(1, 2).map((m) => m.label),
-        ]
+    mode === "chat"
+      ? last?.answer.narrative?.kind === "chat"
+        ? ["换个角度解释", "举一个实际例子", "整理成表格"]
+        : ["如何验证促销带来的增量？", "帮我设计一份用户留存分析框架", "用例子解释辛普森悖论"]
+      : !restricted && retail && data.version === 1
+        ? last
+          ? ["按地区拆解", "今年各地区销售额同比增长率排名", "今年销售额同比量价分解", "毛利率怎么算"]
+          : samples.map((s) => s.question)
+        : [
+            metric.label,
+            ...groups.slice(0, 2).map((g) => `${metric.label}按${g.label}分组`),
+            ...data.model.metrics.slice(1, 2).map((m) => m.label),
+          ]
   const filtered = work.threads.filter((t) => t.title.toLowerCase().includes(search.toLowerCase()))
   function close() {
     drop(undefined)
@@ -411,7 +430,7 @@ function App({ session }: { session: Session }) {
   function fail(e: Error) {
     notify(e.message)
   }
-  function persist(item: Entry, chart: Answer["chart"], name: string, live: boolean) {
+  function persist(item: Entry, chart: Kind, name: string, live: boolean) {
     api("board/pin", {
       live,
       name,
@@ -625,7 +644,26 @@ function App({ session }: { session: Session }) {
                   key={entry.id}
                   item={entry}
                   data={source}
-                  delta={i > 0 ? difference(source, list[i - 1], entry) : ""}
+                  interpret={
+                    entry === last && work.engine && !running && entry.version === source.version
+                      ? () =>
+                          run(
+                            "深度分析这份结果，指出关键变化、业务假设和验证建议",
+                            undefined,
+                            undefined,
+                            undefined,
+                            "insight",
+                          )
+                      : undefined
+                  }
+                  delta={
+                    i > 0 &&
+                    !entry.answer.narrative &&
+                    !list[i - 1].answer.narrative &&
+                    entry.answer.ontology?.kind !== "explanation"
+                      ? difference(source, list[i - 1], entry)
+                      : ""
+                  }
                   ask={
                     entry === last && entry.version === data.version && !running
                       ? (q, plan) => run(q, plan)
@@ -655,7 +693,8 @@ function App({ session }: { session: Session }) {
               {running && (
                 <p className="row thinking">
                   <LoaderCircle className="spin" />
-                  正在核对指标并计算「{pending}」…
+                  {work.engine ? "正在处理" : "正在核对指标并计算"}「{pending.slice(0, 70)}
+                  {pending.length > 70 ? "…" : ""}」…
                 </p>
               )}
               {last && !running && (
@@ -749,14 +788,59 @@ function App({ session }: { session: Session }) {
                 run(draft)
               }}
             >
+              {!!work.providers?.length && (
+                <div className="assistant-modes">
+                  <div className="mode-set">
+                    {(
+                      [
+                        ["auto", "自动"],
+                        ["data", "问数"],
+                        ["insight", "深度分析"],
+                        ["chat", "通用问答"],
+                      ] as const
+                    ).map(([k, name]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        disabled={running}
+                        aria-pressed={mode === k}
+                        onClick={() => {
+                          selectMode(k)
+                          input.current?.focus()
+                        }}
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                  <select
+                    aria-label="分析引擎"
+                    value={provider ?? work.providers[0]}
+                    disabled={running}
+                    onChange={(e) => selectProvider(e.target.value as Provider)}
+                  >
+                    {work.providers.map((k) => (
+                      <option key={k} value={k}>
+                        {k === "codex" ? "Codex CLI" : "模型 API"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <textarea
                 ref={input}
                 aria-label="问数输入框"
                 rows={1}
                 placeholder={
-                  last ? "继续追问，或输入新的数据问题…" : `输入数据问题，例如「${metric.label}是多少？」`
+                  mode === "chat"
+                    ? "和我聊聊任何问题…"
+                    : mode === "insight"
+                      ? "输入指标与问题，或说「解读上一次结果」…"
+                      : last
+                        ? "继续追问，或输入新的数据问题…"
+                        : `输入数据问题，例如「${metric.label}是多少？」`
                 }
-                maxLength={240}
+                maxLength={mode === "data" ? 500 : 4000}
                 value={draft}
                 onChange={(e) => compose(e.target.value)}
                 onKeyDown={(e) => {
@@ -800,7 +884,16 @@ function App({ session }: { session: Session }) {
                 )}
               </div>
             </form>
-            <p className="footnote">{retail ? "当前为模拟数据，" : ""}分析结果可在「查询依据」中核对</p>
+            <p className="footnote">
+              {mode === "chat"
+                ? "仅发送问题与最近的通用问答，不读取工作区数据"
+                : mode === "insight"
+                  ? "深度分析将发送问题、指标口径与汇总结果，模型建议请核实"
+                  : (retail ? "当前为模拟数据，" : "") +
+                    (work.engine
+                      ? "问数按需发送问题与字段名，深度解读会发送汇总结果"
+                      : "分析结果可在「查询依据」中核对")}
+            </p>
           </div>
         )}
       </div>
@@ -894,7 +987,7 @@ function App({ session }: { session: Session }) {
             </p>
             <p>
               {work.engine
-                ? "未能识别时，问题和字段名称将发送给配置的模型辅助解析。"
+                ? "自动模式会区分通用问答与业务问题。问数按需使用模型解析问题和字段名。深度分析还会发送汇总结果、分组标签和指标公式，用于解释已计算的事实。模型建议可能出错，请核对事实编号。"
                 : "此空间只用语义规则解析，不向大模型发送数据。"}
               如遇无法识别的问题，请用「查询条件」直接选择口径。
             </p>
@@ -908,7 +1001,11 @@ function App({ session }: { session: Session }) {
               <Table2 /> 数据与隐私
             </h3>
             <p>
-              导入后数据保存在服务器。访客依赖本浏览器会话，注册可保留数据。请勿上传敏感或未经授权的数据。这里的零售数据均为模拟数据。
+              导入后数据保存在服务器。
+              {session.provider === "qingyang"
+                ? "清扬账号登录后可在其他设备继续工作。"
+                : "访客依赖本浏览器会话，注册可保留数据。"}
+              请勿上传敏感或未经授权的数据。这里的零售数据均为模拟数据。
             </p>
           </div>
         </Modal>

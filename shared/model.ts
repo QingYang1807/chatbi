@@ -1,4 +1,6 @@
+import type { Kind } from "./visual"
 import type { SourceInfo } from "./revisions"
+import type { OntologyEvidence } from "./ontology"
 export type Cell = string | number | null
 export type Field = {
   id: string
@@ -37,6 +39,9 @@ export type Plan = {
   measures?: string[]
   ratio?: { numerator: string; denominator: string; scale: 100; label: "毛利率" }
   contribution?: boolean
+  drivers?: boolean
+  rankBy?: "growth" | "delta"
+  direction?: "up" | "down"
   group?: string
   grain?: "day" | "week" | "month" | "year"
   start?: string
@@ -46,8 +51,34 @@ export type Plan = {
   order?: "desc" | "asc"
   compare?: "previous" | "year"
 }
+export type Provider = "api" | "codex"
+export type Mode = "auto" | "data" | "chat" | "insight"
 export type Answer = {
+  cuts?: { name: string; plan: Plan; items: { label: string; delta: number; other?: boolean }[] }[]
+  visual?: Kind
+  showDefinition?: boolean
+  narrative?: {
+    kind: "chat" | "insight"
+    markdown: string
+    provider: Provider
+    evidence?: string[]
+    context?: boolean
+  }
+
   plan: Plan
+  drivers?: {
+    orders: { current: number; previous: number; effect: number }
+    ticket: { current: number; previous: number; effect: number }
+    delta: number
+    difference: number
+    notice: string
+  }
+  ontology?: OntologyEvidence
+  ranking?: {
+    by: "growth" | "delta"
+    excluded: number
+    items: { label: string; score: number }[]
+  }
   priorRows?: { label: string; value: number }[]
   usage?: { model: string; elapsedMs: number; tokens: number; retries: number; cost: number; costSource: string }
   measures?: {

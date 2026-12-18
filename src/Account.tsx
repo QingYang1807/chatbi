@@ -72,6 +72,15 @@ export function Account({ session, onSession, tab }: Props) {
     run(api<Session>(path, body).then(onSession))
   }
 
+  function logout(global: boolean) {
+    run(
+      api<{ redirect: string }>("auth/logout", { global }).then((result) => {
+        sessionStorage.clear()
+        window.location.replace(result.redirect)
+      }),
+    )
+  }
+
   function submit(path: string) {
     return (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault()
@@ -196,10 +205,16 @@ export function Account({ session, onSession, tab }: Props) {
           <div className="spread panel">
             <div>
               <h3>{session.user.name}</h3>
-              <p className="muted">{session.user.email}</p>
+              {session.user.email && <p className="muted">{session.user.email}</p>}
+              {session.provider && <p className="hint">清扬统一身份认证</p>}
             </div>
-            <button type="button" className="btn" disabled={saving} onClick={() => enter("auth/logout", {})}>
-              <LogOut size={16} /> 退出登录
+            <button
+              type="button"
+              className="btn"
+              disabled={saving}
+              onClick={() => (session.provider ? logout(false) : enter("auth/logout", {}))}
+            >
+              <LogOut size={16} /> {session.provider ? "退出 ChatBI" : "退出登录"}
             </button>
           </div>
           <h3>切换空间</h3>
@@ -241,7 +256,20 @@ export function Account({ session, onSession, tab }: Props) {
           >
             {team ? "管理团队协作" : "创建或加入团队"}
           </button>
-          <Recovery guest={false} />
+          {session.provider ? (
+            <div className="panel stack">
+              <h3>清扬账号</h3>
+              <p className="hint">
+                密码和账号恢复由清扬身份中心管理。只退出 ChatBI
+                后，仍可通过清扬账号快速登录。使用共享设备时，请同时退出清扬账号。
+              </p>
+              <button className="btn" type="button" disabled={saving} onClick={() => logout(true)}>
+                同时退出清扬账号
+              </button>
+            </div>
+          ) : (
+            <Recovery guest={false} />
+          )}
         </>
       )}
       {page === "team" && session.user.guest && (

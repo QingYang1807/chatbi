@@ -1,4 +1,4 @@
-import type { Answer, Model, Metric } from "./model"
+import type { Answer, Model, Metric, Provider } from "./model"
 
 export type Dataset = {
   id: string
@@ -25,6 +25,7 @@ export type Workspace = {
   threads: Thread[]
   board: Card[]
   engine: string
+  providers?: Provider[]
 }
 export type Result = { thread: string | null; item: Entry }
 

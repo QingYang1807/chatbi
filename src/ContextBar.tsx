@@ -16,7 +16,10 @@ export function ContextBar(p: {
   cancel: () => void
   submit: (question: string, plan: Plan) => void
 }) {
-  const plan = p.base?.answer.plan
+  const plan =
+    p.base?.answer.narrative?.kind === "chat" || p.base?.answer.ontology?.kind === "explanation"
+      ? undefined
+      : p.base?.answer.plan
   const group = plan?.grain
     ? { day: "按日", week: "按周", month: "按月", year: "按年" }[plan.grain]
     : plan?.group
@@ -58,6 +61,9 @@ export function ContextBar(p: {
                   relative: undefined,
                   compare: undefined,
                   contribution: undefined,
+                  rankBy: undefined,
+                  direction: undefined,
+                  drivers: undefined,
                 })
               }
             >
@@ -95,6 +101,9 @@ export function ContextBar(p: {
                   order: undefined,
                   limit: undefined,
                   contribution: undefined,
+                  rankBy: undefined,
+                  direction: undefined,
+                  drivers: undefined,
                 })
               }
             >
@@ -105,7 +114,16 @@ export function ContextBar(p: {
           {plan.compare && (
             <button
               aria-label="移除对比"
-              onClick={() => p.submit("取消时间对比", { ...plan, compare: undefined, contribution: undefined })}
+              onClick={() =>
+                p.submit("取消时间对比", {
+                  ...plan,
+                  compare: undefined,
+                  contribution: undefined,
+                  drivers: undefined,
+                  rankBy: undefined,
+                  direction: undefined,
+                })
+              }
             >
               {plan.compare === "year" ? "同比" : "环比"}
               <X />

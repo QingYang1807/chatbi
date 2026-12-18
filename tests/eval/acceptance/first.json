@@ -1,0 +1,230 @@
+{
+  "timestamp": "2026-12-18T13:05:22.821Z",
+  "mode": "rules",
+  "pass": 15,
+  "total": 16,
+  "groups": {
+    "口语": {
+      "pass": 5,
+      "total": 5
+    },
+    "指标": {
+      "pass": 3,
+      "total": 3
+    },
+    "追问": {
+      "pass": 3,
+      "total": 3
+    },
+    "同比": {
+      "pass": 3,
+      "total": 3
+    },
+    "环比": {
+      "pass": 1,
+      "total": 2
+    }
+  },
+  "results": [
+    {
+      "id": "A01",
+      "kind": "口语",
+      "expected": {
+        "total": 4500
+      },
+      "ok": true,
+      "actual": {
+        "metric": "销售额",
+        "total": 4500
+      }
+    },
+    {
+      "id": "A02",
+      "kind": "口语",
+      "expected": {
+        "total": 260
+      },
+      "ok": true,
+      "actual": {
+        "metric": "毛利润",
+        "total": 260
+      }
+    },
+    {
+      "id": "A03",
+      "kind": "口语",
+      "expected": {
+        "total": 1200
+      },
+      "ok": true,
+      "actual": {
+        "metric": "销售额",
+        "total": 1200
+      }
+    },
+    {
+      "id": "A04",
+      "kind": "口语",
+      "expected": {
+        "total": 3
+      },
+      "ok": true,
+      "actual": {
+        "metric": "订单量",
+        "total": 3
+      }
+    },
+    {
+      "id": "A05",
+      "kind": "口语",
+      "expected": {
+        "label": "华南",
+        "total": 800
+      },
+      "ok": true,
+      "actual": {
+        "metric": "销售额",
+        "total": 800,
+        "label": "华南"
+      }
+    },
+    {
+      "id": "A06",
+      "kind": "指标",
+      "expected": {
+        "total": 20
+      },
+      "ok": true,
+      "actual": {
+        "metric": "毛利率",
+        "total": 20
+      }
+    },
+    {
+      "id": "A07",
+      "kind": "指标",
+      "expected": {
+        "total": 6
+      },
+      "ok": true,
+      "actual": {
+        "metric": "去重客户数",
+        "total": 6
+      }
+    },
+    {
+      "id": "A08",
+      "kind": "指标",
+      "expected": {
+        "total": 600
+      },
+      "ok": true,
+      "actual": {
+        "metric": "客单价",
+        "total": 600
+      }
+    },
+    {
+      "id": "A09",
+      "kind": "追问",
+      "expected": {
+        "total": 1400
+      },
+      "ok": true,
+      "actual": {
+        "metric": "销售额",
+        "total": 1400
+      }
+    },
+    {
+      "id": "A10",
+      "kind": "追问",
+      "expected": {
+        "total": 350
+      },
+      "ok": true,
+      "actual": {
+        "metric": "毛利润",
+        "total": 350
+      }
+    },
+    {
+      "id": "A11",
+      "kind": "追问",
+      "expected": {
+        "total": 225
+      },
+      "ok": true,
+      "actual": {
+        "metric": "毛利润",
+        "total": 225
+      }
+    },
+    {
+      "id": "A12",
+      "kind": "同比",
+      "expected": {
+        "total": 4500,
+        "previous": 3100
+      },
+      "ok": true,
+      "actual": {
+        "metric": "销售额",
+        "total": 4500,
+        "previous": 3100
+      }
+    },
+    {
+      "id": "A13",
+      "kind": "同比",
+      "expected": {
+        "total": 700,
+        "previous": 200
+      },
+      "ok": true,
+      "actual": {
+        "metric": "销售额",
+        "total": 700,
+        "previous": 200
+      }
+    },
+    {
+      "id": "A14",
+      "kind": "同比",
+      "expected": {
+        "total": 280,
+        "previous": 160
+      },
+      "ok": true,
+      "actual": {
+        "metric": "毛利润",
+        "total": 280,
+        "previous": 160
+      }
+    },
+    {
+      "id": "A15",
+      "kind": "环比",
+      "expected": {
+        "total": 1800,
+        "previous": 1500
+      },
+      "ok": true,
+      "actual": {
+        "metric": "销售额",
+        "total": 1800,
+        "previous": 1500
+      }
+    },
+    {
+      "id": "A16",
+      "kind": "环比",
+      "expected": {
+        "total": 300,
+        "previous": 260
+      },
+      "ok": false,
+      "reason": "no answer"
+    }
+  ]
+}

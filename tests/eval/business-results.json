@@ -1,0 +1,52 @@
+{
+  "generatedAt": "2026-12-18T13:07:13.212Z",
+  "fingerprint": "dbb3e729fd912631415862768c764343b3b653799a479106fb71613e0f89b5c6",
+  "source": "14 笔自拟分销样本。56 道题均已用于公开回归。原先的留出分区仅用于核对前后变化，不能代表新业务。",
+  "mode": "rules",
+  "modelCalls": 0,
+  "all": {
+    "total": 56,
+    "answerable": 43,
+    "both": 43,
+    "semantic": 43,
+    "numeric": 43,
+    "covered": 43,
+    "expectedRefusal": 13,
+    "refused": 13,
+    "unexpectedAnswers": 0,
+    "errors": 0,
+    "p50ms": 0.18,
+    "p95ms": 0.46,
+    "misses": []
+  },
+  "development": {
+    "total": 43,
+    "answerable": 33,
+    "both": 33,
+    "semantic": 33,
+    "numeric": 33,
+    "covered": 33,
+    "expectedRefusal": 10,
+    "refused": 10,
+    "unexpectedAnswers": 0,
+    "errors": 0,
+    "p50ms": 0.21,
+    "p95ms": 0.44,
+    "misses": []
+  },
+  "formerHoldout": {
+    "total": 13,
+    "answerable": 10,
+    "both": 10,
+    "semantic": 10,
+    "numeric": 10,
+    "covered": 10,
+    "expectedRefusal": 3,
+    "refused": 3,
+    "unexpectedAnswers": 0,
+    "errors": 0,
+    "p50ms": 0.14,
+    "p95ms": 1.06,
+    "misses": []
+  }
+}

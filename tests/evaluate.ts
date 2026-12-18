@@ -73,6 +73,7 @@ using db = new Database(":memory:")
 configureBudgets(db)
 // The evaluation process is hermetic: never inherit a remote provider or attach a key.
 delete process.env.CHATBI_MODEL_KEY
+delete process.env.CHATBI_CODEX_BIN
 process.env.CHATBI_MODEL_URL = "http://127.0.0.1:11434/v1"
 process.env.CHATBI_MODEL = "qwen3.5:9b"
 const available = Bun.argv.includes("--offline")
@@ -149,6 +150,7 @@ for (const mode of ["rules", "model", "hybrid"] as const) {
       answer = await ask(entry.category === "权限" ? restricted : full, entry.question, entry.previous, {
         space: mode,
         mode,
+        provider: "api",
         db,
       })
     } catch (error) {

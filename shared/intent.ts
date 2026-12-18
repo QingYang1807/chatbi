@@ -6,7 +6,13 @@ export type IntentChange =
   | { type: "removeFilter"; field: string }
   | { type: "setPeriod"; start?: string; end?: string; relative?: string }
   | { type: "setGrouping"; group?: string; grain?: Plan["grain"] }
-  | { type: "setOrder"; order?: Plan["order"]; limit?: number }
+  | {
+      type: "setOrder"
+      order?: Plan["order"]
+      limit?: number
+      rankBy?: Plan["rankBy"]
+      direction?: Plan["direction"]
+    }
   | { type: "setComparison"; compare?: Plan["compare"] }
   | { type: "reset"; metric?: string }
 
@@ -44,6 +50,7 @@ export function resolveIntent(base: Plan | undefined, change: IntentChange, mode
     case "setMetric":
       delete plan.ratio
       delete plan.measures
+      delete plan.drivers
       break
     case "removeFilter":
       if (!plan.filters.some((f) => f.field === change.field))
@@ -63,6 +70,7 @@ export function resolveIntent(base: Plan | undefined, change: IntentChange, mode
       plan.group = change.group
       plan.grain = change.grain
       if (!plan.group) delete plan.contribution
+      if (plan.group || plan.grain) delete plan.drivers
       break
     case "setPeriod":
       if (!!change.start !== !!change.end || (change.start && change.end && change.start > change.end))
@@ -74,11 +82,22 @@ export function resolveIntent(base: Plan | undefined, change: IntentChange, mode
     case "setOrder":
       plan.order = change.order
       plan.limit = change.limit
+      plan.rankBy = change.rankBy
+      plan.direction = change.direction
       break
     case "setComparison":
       plan.compare = change.compare
-      if (!plan.compare) delete plan.contribution
+      if (!plan.compare) {
+        delete plan.contribution
+        delete plan.drivers
+      }
       break
+  }
+  if ((!plan.group && !plan.grain) || (!plan.compare && plan.rankBy)) {
+    delete plan.order
+    delete plan.limit
+    delete plan.rankBy
+    delete plan.direction
   }
   return { kind: "ready", plan }
 }

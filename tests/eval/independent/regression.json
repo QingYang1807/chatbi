@@ -1,0 +1,215 @@
+{
+  "instant": "2026-12-18T13:03:35.556Z",
+  "total": {
+    "passed": 28,
+    "total": 28,
+    "percent": 100
+  },
+  "families": {
+    "口语": {
+      "passed": 5,
+      "total": 5,
+      "percent": 100
+    },
+    "多轮": {
+      "passed": 7,
+      "total": 7,
+      "percent": 100
+    },
+    "经营分析": {
+      "passed": 4,
+      "total": 4,
+      "percent": 100
+    },
+    "净增额": {
+      "passed": 2,
+      "total": 2,
+      "percent": 100
+    },
+    "同比": {
+      "passed": 3,
+      "total": 3,
+      "percent": 100
+    },
+    "指标组合": {
+      "passed": 3,
+      "total": 3,
+      "percent": 100
+    },
+    "拒答": {
+      "passed": 4,
+      "total": 4,
+      "percent": 100
+    }
+  },
+  "results": [
+    {
+      "id": "B01",
+      "family": "口语",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B02",
+      "family": "口语",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B03",
+      "family": "口语",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B04",
+      "family": "口语",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B05",
+      "family": "口语",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B06",
+      "family": "多轮",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B07",
+      "family": "多轮",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B08",
+      "family": "多轮",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B09",
+      "family": "多轮",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B10",
+      "family": "多轮",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B11",
+      "family": "多轮",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B12",
+      "family": "多轮",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B13",
+      "family": "经营分析",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B14",
+      "family": "经营分析",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B15",
+      "family": "经营分析",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B16",
+      "family": "经营分析",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B17",
+      "family": "净增额",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B18",
+      "family": "净增额",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B19",
+      "family": "同比",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B20",
+      "family": "同比",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B21",
+      "family": "同比",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B22",
+      "family": "指标组合",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B23",
+      "family": "指标组合",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B24",
+      "family": "指标组合",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B25",
+      "family": "拒答",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B26",
+      "family": "拒答",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B27",
+      "family": "拒答",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B28",
+      "family": "拒答",
+      "ok": true,
+      "reasons": []
+    }
+  ]
+}

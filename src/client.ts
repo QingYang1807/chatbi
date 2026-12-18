@@ -22,6 +22,8 @@ export async function api<T>(path: string, body?: unknown, signal?: AbortSignal)
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const data = await res.json().catch(() => null)
+  // A different tab may have logged out. Wait for a deliberate click before resuming SSO.
+  if (res.status === 401 && data?.login === "/auth/login") window.location.replace("/auth/logged-out")
   if (!res.ok || !data)
     throw new ApiError(
       data?.error ??
@@ -52,40 +54,58 @@ export function measure(value: number, unit: string) {
 }
 export const compareName = (answer: Answer) => (answer.plan.compare === "year" ? "去年同期" : "上一期")
 export function exportCsv(answer: Answer) {
-  const rows = answer.measures?.length
+  const d = answer.drivers
+  const rows = d
     ? [
-        [
-          answer.dimension ?? "范围",
-          ...answer.measures.flatMap((m) => [
-            m.metric.label + (m.metric.unit ? `（${m.metric.unit}）` : ""),
-            ...(answer.plan.compare ? [`${m.metric.label}（${compareName(answer)}）`] : []),
-          ]),
-        ],
-        ...answer.measures[0].values.map((v, i) => [
-          v.label,
-          ...(answer.measures ?? []).flatMap((m) => [
-            m.values[i].value ?? "",
-            ...(answer.plan.compare ? [m.values[i].previous ?? ""] : []),
-          ]),
-        ]),
+        ["影响因素", compareName(answer), "本期", "销售额贡献"],
+        ["订单量", d.orders.previous, d.orders.current, d.orders.effect],
+        ["客单价", d.ticket.previous, d.ticket.current, d.ticket.effect],
+        ["销售额", answer.previous ?? "", answer.total, d.delta],
       ]
-    : answer.contribution
+    : answer.ranking
       ? [
-          [answer.dimension ?? "分组", "本期", compareName(answer), "增减额"],
-          ...answer.contribution.rows.map((r) => [r.label, r.current ?? "", r.previous ?? "", r.delta]),
-        ]
-      : [
           [
-            answer.dimension ?? "指标",
-            answer.metric.label + (answer.metric.unit ? `（${answer.metric.unit}）` : ""),
-            ...(answer.plan.compare ? [compareName(answer)] : []),
+            answer.dimension ?? "分组",
+            "本期",
+            compareName(answer),
+            answer.ranking.by === "growth" ? "增长率 (%)" : "净变化",
           ],
-          ...answer.rows.map((row) => [
-            row.label,
-            row.value,
-            ...(answer.plan.compare ? [row.previous ?? ""] : []),
-          ]),
+          ...answer.rows.map((r, i) => [r.label, r.value, r.previous ?? "", answer.ranking?.items[i].score ?? ""]),
         ]
+      : answer.measures?.length
+        ? [
+            [
+              answer.dimension ?? "范围",
+              ...answer.measures.flatMap((m) => [
+                m.metric.label + (m.metric.unit ? `（${m.metric.unit}）` : ""),
+                ...(answer.plan.compare ? [`${m.metric.label}（${compareName(answer)}）`] : []),
+              ]),
+            ],
+            ...answer.measures[0].values.map((v, i) => [
+              v.label,
+              ...(answer.measures ?? []).flatMap((m) => [
+                m.values[i].value ?? "",
+                ...(answer.plan.compare ? [m.values[i].previous ?? ""] : []),
+              ]),
+            ]),
+          ]
+        : answer.contribution
+          ? [
+              [answer.dimension ?? "分组", "本期", compareName(answer), "增减额"],
+              ...answer.contribution.rows.map((r) => [r.label, r.current ?? "", r.previous ?? "", r.delta]),
+            ]
+          : [
+              [
+                answer.dimension ?? "指标",
+                answer.metric.label + (answer.metric.unit ? `（${answer.metric.unit}）` : ""),
+                ...(answer.plan.compare ? [compareName(answer)] : []),
+              ],
+              ...answer.rows.map((row) => [
+                row.label,
+                row.value,
+                ...(answer.plan.compare ? [row.previous ?? ""] : []),
+              ]),
+            ]
   const csv = rows
     .map((row) =>
       row

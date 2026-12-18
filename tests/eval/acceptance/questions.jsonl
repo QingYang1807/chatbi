@@ -1,0 +1,16 @@
+{"id":"A01","kind":"口语","question":"今年一季度一共卖了多少钱？","period":"2026Q1","metric":"销售额"}
+{"id":"A02","kind":"口语","question":"2026年1月的毛利润有多少？","period":"2026-01","metric":"毛利润"}
+{"id":"A03","kind":"口语","question":"帮我查一下，今年一季度华南门店的销售额","period":"2026Q1","metric":"销售额","region":"华南","channel":"门店"}
+{"id":"A04","kind":"口语","question":"去年一季度，华北的订单量是多少？","period":"2025Q1","metric":"订单量","region":"华北"}
+{"id":"A05","kind":"口语","question":"今年3月，哪个地区销售额最高？","period":"2026-03","metric":"销售额","best":"地区"}
+{"id":"A06","kind":"指标","question":"2026年2月的毛利率是多少？","period":"2026-02","metric":"毛利率"}
+{"id":"A07","kind":"指标","question":"今年一季度的去重客户数是多少？","period":"2026Q1","metric":"去重客户数"}
+{"id":"A08","kind":"指标","question":"2026年3月的客单价","period":"2026-03","metric":"客单价"}
+{"id":"A09","kind":"追问","question":"2026年一季度直营渠道的销售额是多少？","period":"2026Q1","metric":"销售额","channel":"直营"}
+{"id":"A10","kind":"追问","question":"改成毛利润","period":"2026Q1","metric":"毛利润","channel":"直营","parent":"A09"}
+{"id":"A11","kind":"追问","question":"只看华东","period":"2026Q1","metric":"毛利润","channel":"直营","region":"华东","parent":"A10"}
+{"id":"A12","kind":"同比","question":"今年一季度销售额和去年同期对比","period":"2026Q1","metric":"销售额","compare":"year"}
+{"id":"A13","kind":"同比","question":"2026年2月华北的销售额同比怎么样？","period":"2026-02","metric":"销售额","region":"华北","compare":"year"}
+{"id":"A14","kind":"同比","question":"2026年3月门店渠道的毛利润，跟去年同期比呢？","period":"2026-03","metric":"毛利润","channel":"门店","compare":"year"}
+{"id":"A15","kind":"环比","question":"看看2026年3月销售额环比","period":"2026-03","metric":"销售额","compare":"previous"}
+{"id":"A16","kind":"环比","question":"2026年2月毛利润与上月对比","period":"2026-02","metric":"毛利润","compare":"previous"}

@@ -10,6 +10,7 @@ export type Space = {
 }
 
 export type Session = {
+  provider?: "qingyang"
   user: { id: string; name: string; email: string | null; guest: boolean }
   space: Space
   spaces: Space[]

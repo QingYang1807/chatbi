@@ -161,7 +161,7 @@ async function analytics(page: Page) {
   const follow = await ask(page, "只看线上")
   assert.match(await follow.locator(".insight").innerText(), /28\.25\s*元/)
   await click(follow, "查询依据")
-  assert.match(await follow.locator("code").innerText(), /线上/)
+  assert.match(await follow.locator(".sql-params").innerText(), /线上/)
   assert.doesNotMatch(await follow.locator("pre").innerText(), /线上/)
   await page.reload()
   await page.getByRole("heading", { name: "只看线上" }).waitFor()

@@ -1,3 +1,4 @@
+import { kinds, options } from "../shared/visual"
 import type { Database } from "bun:sqlite"
 import { z } from "zod"
 import type { Entry, Dataset, Thread, Card, Workspace } from "../shared/app"
@@ -11,7 +12,11 @@ import { configureBudgets, budgetUsage } from "./budget"
 import { samples } from "../shared/examples"
 import { analysisCatalog } from "./analysis"
 import { access } from "./access"
-import { execute, ask, planSchema, QueryClarification } from "./query"
+import { modelPolicy } from "./model-policy"
+import { respond } from "./assistant"
+import { askOntology } from "./ontology-reasoning"
+import { providers } from "./model-router"
+import { execute, planSchema, QueryClarification } from "./query"
 import { schedules } from "./schedule"
 import { savedQueries } from "./saved-query"
 import { conversations } from "./conversation"
@@ -21,7 +26,9 @@ const id = z.string().min(1).max(60)
 const title = z.string().trim().min(1).max(240)
 const target = z.object({ id, version: z.number().int().positive() })
 const query = target.extend({
-  question: title,
+  question: z.string().trim().min(1).max(4000),
+  mode: z.enum(["auto", "data", "chat", "insight"]).optional(),
+  provider: z.enum(["api", "codex"]).optional(),
   thread: id.nullish(),
   previous: planSchema.optional(),
   startQuestion: title.optional(),
@@ -80,6 +87,7 @@ export function api(db: Database) {
   `)
   const rev = revisions(db)
   configureBudgets(db)
+  const policyAdmin = modelPolicy(db, auth.audit)
   const meter = usage(db, auth.audit)
   const history = conversations(db)
   const acl = access(db, auth.audit)
@@ -117,10 +125,8 @@ export function api(db: Database) {
     if (policy) return policy
     const billing = meter.handle(req, actor, body)
     if (billing) return billing
-    if (path === "model-usage" && req.method === "GET") {
-      auth.require(req, "owner")
-      return json(budgetUsage(space, db))
-    }
+    const budgetResponse = policyAdmin.handle(req, actor, body)
+    if (budgetResponse) return budgetResponse
     const revision = acl.revision(actor)
     const restricted = acl.restricted(actor)
     const scoped = (key: string, version?: number) => acl.scope(actor, load(space, key, version))
@@ -164,7 +170,12 @@ export function api(db: Database) {
               .query<{ snapshot: string }, [string]>("SELECT snapshot FROM pins WHERE space=? ORDER BY rowid DESC")
               .all(space)
               .map((r): Card => JSON.parse(r.snapshot))
+        const local = ["localhost", "127.0.0.1", "[::1]"].includes(
+          new URL(process.env.CHATBI_MODEL_URL || "https://disabled.local").hostname,
+        )
+        const enabled = local || budgetUsage(space, db).limits.allowRemote ? providers() : []
         return json({
+          providers: enabled,
           sources: !restricted
             ? sources
             : sources
@@ -172,7 +183,7 @@ export function api(db: Database) {
                 .map((s) => ({ ...s, size: scoped(s.id).model.tables[0].rows.length })),
           threads: threads.filter((t) => acl.history(actor, t.id)),
           board: restricted ? [] : board,
-          engine: (process.env.CHATBI_MODEL_URL && process.env.CHATBI_MODEL) || "",
+          engine: enabled.length ? process.env.CHATBI_MODEL || "" : "",
         } satisfies Workspace)
       }
       if (path === "dataset") return json(preview(scoped(key)))
@@ -198,6 +209,12 @@ export function api(db: Database) {
       const thread = threadFor(input.id)
       history.activate(thread.id, input.entry)
       return json(history.read(thread.id))
+    }
+    if (path === "ontology/reason") {
+      const input = target.extend({ question: title }).parse(body)
+      const proof = askOntology(scoped(input.id, input.version).model, input.question)?.ontology
+      if (!proof) throw fail("请询问指标口径或实体关系。")
+      return json(proof)
     }
     if (path === "ask") {
       const input = query.parse(body)
@@ -246,13 +263,24 @@ export function api(db: Database) {
                 version: data.version,
               }
             : undefined
-        const answer = input.plan
-          ? execute(data.model, input.plan)
-          : await ask(data.model, input.question, previous, {
-              space,
-              db,
-              mode: input.preview ? "rules" : "hybrid",
-            })
+        const ancestors: Entry[] = carry ? [carry] : []
+        if (thread && parent) {
+          for (
+            let node: Entry | undefined = parent;
+            node && node.version === data.version && ancestors.length < 4;
+            node = node.parent ? history.find(thread.id, node.parent) : undefined
+          )
+            ancestors.unshift(node)
+        }
+        const answer = await respond({
+          ...input,
+          model: data.model,
+          previous,
+          history: ancestors,
+          space,
+          db,
+          signal: req.signal,
+        })
         if (
           Buffer.byteLength(JSON.stringify(answer)) > 256000 ||
           (carry && Buffer.byteLength(JSON.stringify(carry)) > 256000)
@@ -290,7 +318,7 @@ export function api(db: Database) {
               space,
               user,
               data.id,
-              carry?.question ?? input.question,
+              (carry?.question ?? input.question).slice(0, 120),
               item.created,
             ])
           }
@@ -373,7 +401,7 @@ export function api(db: Database) {
           question: title,
           plan: planSchema,
           live: z.boolean().optional(),
-          chart: z.enum(["line", "bar", "pie", "number"]).optional(),
+          chart: z.enum(kinds).optional(),
         })
         .parse(body)
       const count = db.query<{ n: number }, [string]>("SELECT count(*) n FROM pins WHERE space=?").get(space)
@@ -389,12 +417,20 @@ export function api(db: Database) {
           !["sum", "count"].includes(answer.metric.agg))
       )
         throw fail("该查询不能保存为占比图。")
+      if (pin.chart && !options(answer).includes(pin.chart)) throw fail("该结果不适合此图表。")
       const card: Card = {
         id: crypto.randomUUID(),
         dataset: data.id,
         name: pin.name,
         live: pin.live,
-        answer: { ...answer, chart: pin.chart ?? answer.chart },
+        answer: {
+          ...answer,
+          visual: pin.chart,
+          chart:
+            pin.chart === "bar" || pin.chart === "line" || pin.chart === "pie" || pin.chart === "number"
+              ? pin.chart
+              : answer.chart,
+        },
         question: pin.question,
         created: Date.now(),
         version: data.version,
@@ -447,5 +483,5 @@ export function api(db: Database) {
     res.headers.set("Cache-Control", "no-store")
     return res
   }
-  return Object.assign(handle, { tick: reports.tick })
+  return Object.assign(handle, { tick: reports.tick, gate: auth.gate })
 }

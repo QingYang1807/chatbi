@@ -1,3 +1,4 @@
+import { options } from "../shared/visual"
 import type { Database } from "bun:sqlite"
 import type { Card } from "../shared/app"
 import type { Model } from "../shared/model"
@@ -30,9 +31,11 @@ export function savedQueries(db: Database, acl: ReturnType<typeof access>, load:
         !["sum", "count"].includes(answer.metric.agg))
     )
       throw new Error("更新后不适合绘制占比，请重新选择图表。")
+    if (card.answer.visual && !options(answer).includes(card.answer.visual))
+      throw new Error("刷新后的结果不适合原图表，请重新选择。")
     const next: Card = {
       ...card,
-      answer: { ...answer, chart: card.answer.chart },
+      answer: { ...answer, visual: card.answer.visual, chart: card.answer.chart },
       version: source.version,
       refreshed: asOf,
     }

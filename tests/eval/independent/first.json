@@ -1,0 +1,251 @@
+{
+  "instant": "2026-12-18T13:00:49.457Z",
+  "total": {
+    "passed": 10,
+    "total": 28,
+    "percent": 35.71
+  },
+  "families": {
+    "口语": {
+      "passed": 0,
+      "total": 5,
+      "percent": 0
+    },
+    "多轮": {
+      "passed": 1,
+      "total": 7,
+      "percent": 14.29
+    },
+    "经营分析": {
+      "passed": 0,
+      "total": 4,
+      "percent": 0
+    },
+    "净增额": {
+      "passed": 1,
+      "total": 2,
+      "percent": 50
+    },
+    "同比": {
+      "passed": 2,
+      "total": 3,
+      "percent": 66.67
+    },
+    "指标组合": {
+      "passed": 2,
+      "total": 3,
+      "percent": 66.67
+    },
+    "拒答": {
+      "passed": 4,
+      "total": 4,
+      "percent": 100
+    }
+  },
+  "results": [
+    {
+      "id": "B01",
+      "family": "口语",
+      "ok": false,
+      "reasons": [
+        "unexpected-refusal"
+      ]
+    },
+    {
+      "id": "B02",
+      "family": "口语",
+      "ok": false,
+      "reasons": [
+        "unexpected-refusal"
+      ]
+    },
+    {
+      "id": "B03",
+      "family": "口语",
+      "ok": false,
+      "reasons": [
+        "unexpected-refusal"
+      ]
+    },
+    {
+      "id": "B04",
+      "family": "口语",
+      "ok": false,
+      "reasons": [
+        "unexpected-refusal"
+      ]
+    },
+    {
+      "id": "B05",
+      "family": "口语",
+      "ok": false,
+      "reasons": [
+        "unexpected-refusal"
+      ]
+    },
+    {
+      "id": "B06",
+      "family": "多轮",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B07",
+      "family": "多轮",
+      "ok": false,
+      "reasons": [
+        "unexpected-refusal"
+      ]
+    },
+    {
+      "id": "B08",
+      "family": "多轮",
+      "ok": false,
+      "reasons": [
+        "unavailable-parent"
+      ]
+    },
+    {
+      "id": "B09",
+      "family": "多轮",
+      "ok": false,
+      "reasons": [
+        "unavailable-parent"
+      ]
+    },
+    {
+      "id": "B10",
+      "family": "多轮",
+      "ok": false,
+      "reasons": [
+        "unexpected-refusal"
+      ]
+    },
+    {
+      "id": "B11",
+      "family": "多轮",
+      "ok": false,
+      "reasons": [
+        "unavailable-parent"
+      ]
+    },
+    {
+      "id": "B12",
+      "family": "多轮",
+      "ok": false,
+      "reasons": [
+        "unavailable-parent"
+      ]
+    },
+    {
+      "id": "B13",
+      "family": "经营分析",
+      "ok": false,
+      "reasons": [
+        "unexpected-refusal"
+      ]
+    },
+    {
+      "id": "B14",
+      "family": "经营分析",
+      "ok": false,
+      "reasons": [
+        "unexpected-refusal"
+      ]
+    },
+    {
+      "id": "B15",
+      "family": "经营分析",
+      "ok": false,
+      "reasons": [
+        "unexpected-refusal"
+      ]
+    },
+    {
+      "id": "B16",
+      "family": "经营分析",
+      "ok": false,
+      "reasons": [
+        "unexpected-refusal"
+      ]
+    },
+    {
+      "id": "B17",
+      "family": "净增额",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B18",
+      "family": "净增额",
+      "ok": false,
+      "reasons": [
+        "unexpected-refusal"
+      ]
+    },
+    {
+      "id": "B19",
+      "family": "同比",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B20",
+      "family": "同比",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B21",
+      "family": "同比",
+      "ok": false,
+      "reasons": [
+        "unexpected-refusal"
+      ]
+    },
+    {
+      "id": "B22",
+      "family": "指标组合",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B23",
+      "family": "指标组合",
+      "ok": false,
+      "reasons": [
+        "unexpected-refusal"
+      ]
+    },
+    {
+      "id": "B24",
+      "family": "指标组合",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B25",
+      "family": "拒答",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B26",
+      "family": "拒答",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B27",
+      "family": "拒答",
+      "ok": true,
+      "reasons": []
+    },
+    {
+      "id": "B28",
+      "family": "拒答",
+      "ok": true,
+      "reasons": []
+    }
+  ]
+}
