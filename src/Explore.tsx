@@ -58,7 +58,7 @@ export function displayedMeasure(a: Answer, id: string): Answer {
 
 // Closed calendar boundaries are intersected with the original period so
 // selecting a partial month never expands the scope of the parent question.
-function selectedPeriod(plan: Plan, label: string) {
+export function selectedPeriod(plan: Plan, label: string) {
   const grain = plan.grain
   if (!grain) return {}
   const start = grain === "year" ? `${label}-01-01` : grain === "month" ? `${label}-01` : label

@@ -212,7 +212,7 @@ export function Board(p: {
                       {a.plan.relative} {a.plan.start} — {a.plan.end}
                     </p>
                   )}
-                  <Chart answer={a} kind={a.visual ?? a.chart} small />
+                  <Chart key={c.refreshed ?? c.created} answer={a} kind={a.visual ?? a.chart} small />
                   {a.measures && (
                     <div className="mini-metrics">
                       {a.measures.slice(1).map((m) => (

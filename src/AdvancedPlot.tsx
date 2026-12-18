@@ -87,6 +87,24 @@ function configuration(a: Answer, kind: Kind, compact: boolean) {
     yAxis: value,
     dataZoom: xZoom,
   }
+  if (a.pivot) {
+    const matrix = a.pivot
+    const trend = kind === "multiLine"
+    const stack = kind === "stacked"
+    return {
+      ...common,
+      tooltip: { ...tooltip, valueFormatter: (n: number | null) => (n == null ? "—" : numeric(n) + unit) },
+      xAxis: { ...category, data: matrix.rows.map((r) => r.label), boundaryGap: !trend },
+      series: matrix.columns.map((column, i) => ({
+        ...(trend ? line : bar),
+        name: column.label,
+        stack: stack ? "total" : undefined,
+        itemStyle: stack ? { borderRadius: 0 } : undefined,
+        emphasis: { focus: "series" },
+        data: matrix.cells.map((row) => row[i].value),
+      })),
+    }
+  }
   if (kind === "tree")
     return {
       animation: false,
@@ -390,21 +408,23 @@ export default function AdvancedPlot(p: {
       {!p.small && (
         <div className="spread viz-caption">
           <span>
-            {p.kind === "heat"
-              ? p.answer.plan.grain === "month"
-                ? "行是年份，列是月份，留白表示无记录"
-                : "行是月份，列是日，留白表示无记录"
-              : p.kind === "bridge"
-                ? "蓝色为期初与期末，绿色为增加，红色为减少"
-                : p.kind === "rank"
-                  ? p.answer.ranking?.by === "growth"
-                    ? "按增长率排序"
-                    : "按净变化排序"
-                  : p.kind === "combo"
-                    ? "前两个指标分别使用左轴和右轴"
-                    : p.kind === "scatter"
-                      ? "每个点表示同一分组的前两个指标"
-                      : labels[p.kind]}
+            {p.answer.pivot
+              ? `${p.answer.pivot.row} × ${p.answer.pivot.column} · 本期值，点击图例可隐藏系列`
+              : p.kind === "heat"
+                ? p.answer.plan.grain === "month"
+                  ? "行是年份，列是月份，留白表示无记录"
+                  : "行是月份，列是日，留白表示无记录"
+                : p.kind === "bridge"
+                  ? "蓝色为期初与期末，绿色为增加，红色为减少"
+                  : p.kind === "rank"
+                    ? p.answer.ranking?.by === "growth"
+                      ? "按增长率排序"
+                      : "按净变化排序"
+                    : p.kind === "combo"
+                      ? "前两个指标分别使用左轴和右轴"
+                      : p.kind === "scatter"
+                        ? "每个点表示同一分组的前两个指标"
+                        : labels[p.kind]}
           </span>
           <button
             onClick={() => {

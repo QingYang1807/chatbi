@@ -18,6 +18,8 @@ systemctl show chatbi -p MemoryCurrent -p NRestarts
 df -h /var/lib/chatbi
 ```
 
+从仓库或 Linux 发布包目录运行 `python3 ops/public-check.py`，对公开地址执行一次严格 HTTPS 检查。验证健康探针、匿名 API、首页跳转、客户标识、回调地址、PKCE、登录表单和缓存指令。脚本只显示检查步骤、证书到期和各段耗时，不打印 Cookie、重定向参数或页面内容。成功仅覆盖登录前流程。若遇到证书错误，保留校验和失败信息，分别从客户端及服务端复查。
+
 线上匿名访问首页预期 302 至 /auth/login，授权服务跳转使用 PKCE S256，匿名访问 /api/auth/session 和 /api/workspace 应返回 401。健康检查只代表进程可响应。还需从外网打开首页，检查示例、SQL、CSV、空间隔离。Nginx 对 API 与注册登录设不同请求上限。服务运行上限 640 MiB 内存、一个 CPU 配额和 1 GiB SQLite 主库。达到限制前应排查用量、扩容或清理已获准删除的数据，不要直接删除数据库或 WAL 文件。
 
 ## 备份和回滚

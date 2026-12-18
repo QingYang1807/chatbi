@@ -67,6 +67,7 @@ export function resolveIntent(base: Plan | undefined, change: IntentChange, mode
       break
     case "setGrouping":
       if (change.group && change.grain) return { kind: "unsupported", message: "请只选择一个分组维度或时间粒度。" }
+      delete plan.pivot
       plan.group = change.group
       plan.grain = change.grain
       if (!plan.group) delete plan.contribution

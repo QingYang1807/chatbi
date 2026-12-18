@@ -202,3 +202,26 @@ test("offline recovery is bound to a single account, revokes sessions and requir
   await guest.call("auth/login", { ...reset, password }, 401)
   expect((await guest.session("auth/login", reset)).user.id).toBe(original.user.id)
 })
+
+test("受限用户的二维矩阵、同比与全部证据只含可见行，隐藏列不能成为透视轴", async () => {
+  using db = new Database(":memory:", { strict: true })
+  const route = api(db)
+  const owner = client(route)
+  const member = client(route)
+  const source = await fixture(owner)
+  const user = await member.register("matrix-member")
+  await member.session("spaces/join", await owner.call<Invite>("spaces/invite", { role: "viewer" }))
+  await owner.call("access/set", { ...south, dataset: source.id, version: source.version, id: user.user.id })
+  await member.session()
+  const question = "今年按地区和渠道交叉看销售额同比"
+  const result = await member.call<Result>("ask", { ...source, question })
+  expect(result.item.answer.pivot?.cells).toEqual([[{ value: 50, previous: null }]])
+  expect(result.item.answer.warning).toContain("没有覆盖完整对比范围")
+  const date = await member.call<Result>("ask", {
+    ...source,
+    question: "2026年2月28日按地区和渠道交叉看销售额同比",
+  })
+  expect(date.item.answer.pivot?.cells).toEqual([[{ value: 50, previous: 200 }]])
+  expect(JSON.stringify(result)).not.toMatch(/华东|天猫|毛利润|(?:\b|_)c7\b|C01|O01/)
+  await member.call("ask", { ...source, question, plan: { ...result.item.answer.plan, pivot: "data.c7" } }, 400)
+})

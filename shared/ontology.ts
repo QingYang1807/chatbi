@@ -38,9 +38,26 @@ export type DependencyProof = {
   distinct: number
   conflicts: number
   status: "supported" | "conflict" | "incomplete"
+  // Pre-existing conversation snapshots only include the forward counts.
+  audit?: {
+    sourceRef: string
+    targetRef: string
+    reverseConflicts: number
+    reverseDistinct: number
+    missingSource: number
+    missingTarget: number
+    missingBoth: number
+    conflictRows: number
+    examples: { first: number; second: number; rows: number }[]
+  }
 }
 export type OntologyEvidence = {
   dependency?: DependencyProof
+  hierarchy?: {
+    status: DependencyProof["status"]
+    steps: DependencyProof[]
+    endpoints: DependencyProof
+  }
   kind: "analysis" | "explanation"
   title: string
   summary: string

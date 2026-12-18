@@ -43,6 +43,7 @@ export type Plan = {
   rankBy?: "growth" | "delta"
   direction?: "up" | "down"
   group?: string
+  pivot?: string
   grain?: "day" | "week" | "month" | "year"
   start?: string
   end?: string
@@ -53,7 +54,20 @@ export type Plan = {
 }
 export type Provider = "api" | "codex"
 export type Mode = "auto" | "data" | "chat" | "insight"
+export type Finding = { fact: number; hypothesis?: string; action?: string }
+export type PivotValue = { value: number | null; previous: number | null }
+export type PivotAxis = PivotValue & { key: Cell; label: string }
+export type Pivot = {
+  row: string
+  column: string
+  rows: PivotAxis[]
+  columns: PivotAxis[]
+  cells: PivotValue[][]
+  additive: boolean
+  unmatched: number
+}
 export type Answer = {
+  pivot?: Pivot
   cuts?: { name: string; plan: Plan; items: { label: string; delta: number; other?: boolean }[] }[]
   visual?: Kind
   showDefinition?: boolean
@@ -62,6 +76,7 @@ export type Answer = {
     markdown: string
     provider: Provider
     evidence?: string[]
+    findings?: Finding[]
     context?: boolean
   }
 

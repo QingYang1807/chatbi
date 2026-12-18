@@ -1,6 +1,6 @@
 {
   "name": "chatbi",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,8 +10,9 @@
     "typecheck": "bun check --no-script",
     "typecheck:tsc": "tsgo --noEmit",
     "check": "bun run typecheck && biome lint server src shared tests",
+    "test:eval": "cd tests && bun --no-env-file regression.ts",
     "test:unit": "cd tests && bun test",
-    "test:browser": "cd tests && node --experimental-strip-types browser.ts && node --experimental-strip-types revisions-browser.ts && node --experimental-strip-types access-browser.ts && bun --no-env-file identity-browser.ts && bun --no-env-file visual-browser.ts"
+    "test:browser": "cd tests && node --experimental-strip-types browser.ts && node --experimental-strip-types revisions-browser.ts && node --experimental-strip-types access-browser.ts && bun --no-env-file identity-browser.ts && bun --no-env-file visual-browser.ts && bun --no-env-file pivot-browser.ts"
   },
   "dependencies": {
     "ajv": "^8",

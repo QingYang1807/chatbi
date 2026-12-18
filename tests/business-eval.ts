@@ -160,7 +160,7 @@ if (import.meta.main) {
     }
     const match = answer ? compare(item, answer) : { numeric: false, exact: false }
     if (item.reject ? action !== "reject" : !match.exact || !match.numeric)
-      console.log(index + 1, item.q, reason || answer?.plan)
+      console.error(index + 1, item.q, reason || answer?.plan)
     attempts.push({
       id: index + 1,
       holdout: !!item.holdout,
@@ -184,7 +184,7 @@ if (import.meta.main) {
     formerHoldout: development ? undefined : summarize(attempts.filter((r) => r.holdout)),
   }
   console.log(JSON.stringify(result))
-  if (!development)
+  if (!development && !Bun.argv.includes("--stdout-only"))
     await Bun.write(
       baseline ? path : new URL(hybrid ? "business-hybrid.json" : "business-results.json", directory),
       `${JSON.stringify(result, null, 2)}\n`,

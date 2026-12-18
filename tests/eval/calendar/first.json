@@ -1,0 +1,275 @@
+{
+  "mode": "rules",
+  "answers": {
+    "pass": 10,
+    "total": 20,
+    "missed": [
+      2,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      15,
+      16,
+      18
+    ]
+  },
+  "refusals": {
+    "pass": 8,
+    "total": 8,
+    "missed": []
+  },
+  "results": [
+    {
+      "id": 1,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 98,
+        "values": {
+          "销售额": 98
+        }
+      }
+    },
+    {
+      "id": 2,
+      "stop": false,
+      "ok": false,
+      "reason": "未识别“前天”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 3,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "订单量",
+        "total": 5,
+        "values": {
+          "订单量": 5
+        }
+      }
+    },
+    {
+      "id": 4,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 188,
+        "values": {
+          "销售额": 188
+        }
+      }
+    },
+    {
+      "id": 5,
+      "stop": false,
+      "ok": false,
+      "reason": "请指定已定义的指标，如销售额、毛利润、记录数、毛利率、订单量。"
+    },
+    {
+      "id": 6,
+      "stop": false,
+      "ok": false,
+      "reason": "未识别“上个季度”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 7,
+      "stop": false,
+      "ok": false,
+      "reason": "未识别“上”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 8,
+      "stop": false,
+      "ok": false,
+      "reason": "未识别“上半年”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 9,
+      "stop": false,
+      "ok": false,
+      "reason": "未识别“下半年”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 10,
+      "stop": false,
+      "ok": false,
+      "reason": "未识别“至29日”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 11,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "毛利润",
+        "total": 203,
+        "values": {
+          "毛利润": 203
+        }
+      }
+    },
+    {
+      "id": 12,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 780,
+        "previous": 933,
+        "values": {
+          "销售额": 780
+        }
+      }
+    },
+    {
+      "id": 13,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 965,
+        "values": {
+          "销售额": 965
+        }
+      }
+    },
+    {
+      "id": 14,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 320,
+        "values": {
+          "销售额": 320
+        }
+      }
+    },
+    {
+      "id": 15,
+      "stop": false,
+      "ok": false,
+      "reason": "未识别“改”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 16,
+      "stop": false,
+      "ok": false,
+      "reason": "missing parent"
+    },
+    {
+      "id": 17,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 1121,
+        "values": {
+          "华东": 1121
+        }
+      }
+    },
+    {
+      "id": 18,
+      "stop": false,
+      "ok": false,
+      "reason": "未识别“谁家”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 19,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "客单价",
+        "total": 157.66666666666666,
+        "values": {
+          "客单价": 157.66666666666666
+        }
+      }
+    },
+    {
+      "id": 20,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "毛利率",
+        "total": 10.259067357512954,
+        "values": {
+          "毛利率": 10.259067357512954
+        }
+      }
+    },
+    {
+      "id": 21,
+      "stop": true,
+      "ok": true,
+      "reason": "指定的日期不存在。"
+    },
+    {
+      "id": 22,
+      "stop": true,
+      "ok": true,
+      "reason": "未识别“1日”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 23,
+      "stop": true,
+      "ok": true,
+      "reason": "未识别“或”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 24,
+      "stop": true,
+      "ok": true,
+      "reason": "未识别“不含”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 25,
+      "stop": true,
+      "ok": true,
+      "reason": "未识别“去掉限制”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 26,
+      "stop": true,
+      "ok": true,
+      "reason": "请指定已定义的指标，如销售额、毛利润、记录数、毛利率、订单量。"
+    },
+    {
+      "id": 27,
+      "stop": true,
+      "ok": true,
+      "reason": "未识别“华南”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 28,
+      "stop": true,
+      "ok": true,
+      "reason": "请指定已定义的指标，如销售额、记录数、订单量、客单价、去重客户数。"
+    }
+  ]
+}

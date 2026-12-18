@@ -1,3 +1,4 @@
+import { Matrix } from "./Pivot"
 import { Statistics } from "./Statistics"
 import { Breakdown } from "./Breakdown"
 import { lazy, Suspense, useState } from "react"
@@ -87,6 +88,7 @@ export function AnswerView(p: {
   ]
   const share = Boolean(
     a.plan.group &&
+      !a.pivot &&
       !a.plan.limit &&
       !a.measures &&
       ["sum", "count"].includes(a.metric.agg) &&
@@ -151,6 +153,12 @@ export function AnswerView(p: {
       )}
     </>
   )
+  const submit = p.ask
+    ? (q: string, plan: Plan) => {
+        expand(false)
+        p.ask?.(q, plan)
+      }
+    : undefined
   const body = (
     <div className="analysis-card">
       <div className="card-head spread">
@@ -213,7 +221,13 @@ export function AnswerView(p: {
                       .join(" × ")
                   : a.metric.label}
                 {rankLabel}
-                {a.plan.grain ? "趋势" : a.plan.group ? ` · 按${a.dimension}` : ""}
+                {a.pivot
+                  ? ` · ${a.pivot.row} × ${a.pivot.column}`
+                  : a.plan.grain
+                    ? "趋势"
+                    : a.plan.group
+                      ? ` · 按${a.dimension}`
+                      : ""}
                 {chartUnit && style !== "scatter" && style !== "combo" && <span>（{chartUnit}）</span>}
               </h3>
               <span className="range">
@@ -254,7 +268,9 @@ export function AnswerView(p: {
               </div>
             )}
           </div>
-          {!a.rows.length ? (
+          {a.pivot && style === "matrix" ? (
+            <Matrix answer={a} submit={submit} />
+          ) : !a.rows.length ? (
             <p className="hint">该指标在所选分组内没有记录。请查看联合分析表或切换指标。</p>
           ) : style === "number" ? (
             <div className="big-number">
@@ -286,7 +302,12 @@ export function AnswerView(p: {
                   {p.ask && a.rows.length <= 60 && <span className="point-hint">点击图表继续分析</span>}
                 </div>
               )}
-              <Chart key={style + chosen} answer={a} kind={style} choose={p.ask ? inspect : undefined} />
+              <Chart
+                key={style + chosen}
+                answer={a}
+                kind={style}
+                choose={p.ask && !a.pivot ? inspect : undefined}
+              />
               {point && p.ask && (
                 <Explore
                   label={point}
@@ -304,7 +325,8 @@ export function AnswerView(p: {
           )}
         </div>
       )}
-      {tab === "table" && (
+      {tab === "table" && a.pivot && <Matrix answer={a} submit={submit} details />}
+      {tab === "table" && !a.pivot && (
         <div className="table-wrap details">
           <table>
             <thead>
@@ -418,7 +440,7 @@ export function AnswerView(p: {
                   </strong>
                   。
                 </>
-              ) : a.ranking ? (
+              ) : a.ranking || a.pivot ? (
                 a.summary
               ) : a.measures ? (
                 description
@@ -547,6 +569,7 @@ function QueryEvidence({ entry, data }: { entry: Entry; data: Dataset }) {
           <b>→</b>
           <span>{a.metric.label}</span>
           {a.plan.group && <span>按{fieldName(data, a.plan.group)}分组</span>}
+          {a.plan.pivot && <span>按{fieldName(data, a.plan.pivot)}交叉</span>}
           {a.plan.filters.map((f) => (
             <span key={f.field}>
               {fieldName(data, f.field)} = {f.value ?? "空值"}

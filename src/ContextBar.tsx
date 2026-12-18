@@ -97,6 +97,7 @@ export function ContextBar(p: {
                 p.submit("取消分组", {
                   ...plan,
                   group: undefined,
+                  pivot: undefined,
                   grain: undefined,
                   order: undefined,
                   limit: undefined,
@@ -108,6 +109,12 @@ export function ContextBar(p: {
               }
             >
               {group}
+              <X />
+            </button>
+          )}
+          {plan.pivot && (
+            <button aria-label="移除交叉维度" onClick={() => p.submit("取消透视", { ...plan, pivot: undefined })}>
+              × {fieldName(p.data, plan.pivot)}
               <X />
             </button>
           )}
@@ -174,6 +181,7 @@ export function difference(data: Dataset, prev: Entry, next: Entry) {
         : b.grain
           ? { day: "按日", week: "按周", month: "按月", year: "按年" }[b.grain]
           : "汇总"),
+    a.pivot !== b.pivot && (b.pivot ? `交叉查看${fieldName(data, b.pivot)}` : "取消交叉维度"),
     a.compare !== b.compare && (b.compare === "year" ? "同比" : b.compare ? "环比" : "取消对比"),
     (a.limit !== b.limit || a.order !== b.order) &&
       (b.order ? (b.order === "asc" ? "升序" : "降序") + (b.limit ? `前 ${b.limit}` : "") : "默认排序"),

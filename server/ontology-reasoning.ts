@@ -1,7 +1,6 @@
-import type { Answer, Cell, Field, Metric, Model, Plan, Relation, Table } from "../shared/model"
+import type { Answer, Field, Metric, Model, Plan, Relation, Table } from "../shared/model"
 import {
   relationPaths,
-  type DependencyProof,
   type OntologyEvidence,
   type ProofLink,
   type ProofMetric,
@@ -9,6 +8,7 @@ import {
 } from "../shared/ontology"
 import { QueryClarification } from "../shared/intent"
 import { analysisCatalog, ratioDefinition } from "./analysis"
+import { dependencyAudit, dependencyRequest, normalize } from "./dependency"
 
 function graph(model: Model) {
   const tables = new Map(model.tables.map((t) => [t.id, t]))
@@ -159,6 +159,7 @@ export function ontologyEvidence(visible: Model, plan: Plan): OntologyEvidence {
     if (!refs.some((f) => f.ref === ref && f.usage === usage)) refs.push(fieldRef(table, field, usage))
   }
   if (plan.group) add(plan.group, "分组")
+  if (plan.pivot) add(plan.pivot, "分组")
   for (const filter of plan.filters) add(filter.field, "筛选")
   const paths = [...new Set(metrics.map((m) => m.table))].flatMap((id) => {
     const root = verified.table(id)
@@ -214,13 +215,6 @@ export function ontologyContext(visible: Model) {
   }
 }
 
-function normalize(text: string) {
-  return text
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[\s?？!！。，,、'“”「」]/g, "")
-}
-
 type Subject =
   | { kind: "metric"; metric: Metric }
   | { kind: "entity"; table: Table }
@@ -228,7 +222,7 @@ type Subject =
 
 // Prefer the longest visible label, so “下单客户数” never becomes a loose
 // reference to the customer entity, and “毛利率” wins over “毛利”.
-function subjects(model: Model, q: string, fieldsOnly = false) {
+function subjects(model: Model, q: string) {
   const matches: { token: string; subject: Subject; index: number }[] = []
   function match(subject: Subject, names: string[]) {
     for (const name of new Set(names)) {
@@ -237,11 +231,9 @@ function subjects(model: Model, q: string, fieldsOnly = false) {
       if (index >= 0 && token) matches.push({ token, index, subject })
     }
   }
-  if (!fieldsOnly) {
-    for (const metric of model.metrics)
-      match({ kind: "metric", metric }, [metric.label, metric.id, ...(metric.aliases ?? [])])
-    for (const table of model.tables) match({ kind: "entity", table }, [table.label, table.id])
-  }
+  for (const metric of model.metrics)
+    match({ kind: "metric", metric }, [metric.label, metric.id, ...(metric.aliases ?? [])])
+  for (const table of model.tables) match({ kind: "entity", table }, [table.label, table.id])
   for (const table of model.tables) {
     for (const field of table.fields) {
       match({ kind: "field", table, field }, [
@@ -275,11 +267,15 @@ function subjects(model: Model, q: string, fieldsOnly = false) {
   return picked.sort((a, b) => a.index - b.index).map((m) => m.subject)
 }
 
-function commonSource(model: Model, verified: ReturnType<typeof graph>, targets: string[]) {
+function nearestSources(model: Model, verified: ReturnType<typeof graph>, targets: string[]) {
   const candidates = model.tables.filter((t) => targets.every((id) => verified.reachable(t.id).has(id)))
-  const roots = candidates.filter(
+  return candidates.filter(
     (t) => !candidates.some((other) => other !== t && verified.reachable(t.id).has(other.id)),
   )
+}
+
+function commonSource(model: Model, verified: ReturnType<typeof graph>, targets: string[]) {
+  const roots = nearestSources(model, verified, targets)
   if (roots.length !== 1) throw new Error("这些实体没有唯一的多对一关联路径，请选择一个起始实体再问。")
   return roots[0].id
 }
@@ -289,58 +285,58 @@ function commonSource(model: Model, verified: ReturnType<typeof graph>, targets:
 function dependencyProof(
   model: Model,
   verified: ReturnType<typeof graph>,
-  fields: Extract<Subject, { kind: "field" }>[],
+  request: NonNullable<ReturnType<typeof dependencyRequest>>,
   paths: ProofPath[],
-): DependencyProof {
-  if (fields.length !== 2 || fields[0].field === fields[1].field) throw new Error("请指定两个不同的可见字段。")
+) {
+  const fields = request.fields
   const ids = [...new Set(fields.map((s) => s.table.id))]
-  const root = verified.table(commonSource(model, verified, ids))
-  for (const id of ids) {
-    const labels = fields.filter((s) => s.table.id === id).map((s) => fieldRef(s.table, s.field, "实体字段"))
-    paths.push(verified.proof(root.id, id, labels))
-  }
-  const readers = fields.map((subject) => {
-    const links = verified.route(root.id, subject.table.id).map((edge) => {
-      const rows = verified.table(edge.to).rows
-      return { edge, byKey: new Map(rows.map((row) => [row[edge.key], row])) }
-    })
-    return (row: Table["rows"][number]) => {
-      let record: Table["rows"][number] | undefined = row
-      for (const link of links) {
-        if (!record) return null
-        record = link.byKey.get(record[link.edge.field])
-      }
-      return record?.[subject.field.id] ?? null
+  const exact = model.tables.filter((t) => normalize(t.id) === request.scope)
+  const roots = !request.scope
+    ? nearestSources(model, verified, ids)
+    : exact.length
+      ? exact
+      : model.tables.filter((t) => normalize(t.label) === request.scope)
+  if (!roots.length)
+    throw new Error(request.scope ? "请指定可见的起始实体。" : "这些字段没有共同的多对一关联来源。")
+  if (roots.length > 1)
+    throw new QueryClarification(
+      "检查粒度不唯一，请选择要核对的起始实体。",
+      roots.slice(0, 5).map((t) => `以${t.id}为粒度，${request.question}`),
+    )
+  const root = roots[0]
+  // Match all levels at one grain, even when two adjacent levels happen
+  // to live on the same dimension. Traverse each destination only once.
+  const rowsByEntity = new Map(
+    ids.map((id) => {
+      const labels = fields.filter((s) => s.table.id === id).map((s) => fieldRef(s.table, s.field, "实体字段"))
+      paths.push(verified.proof(root.id, id, labels))
+      const rows = verified.route(root.id, id).reduce<(Table["rows"][number] | undefined)[]>((rows, edge) => {
+        const target = verified.table(edge.to)
+        const byKey = new Map(target.rows.map((row) => [row[edge.key], row]))
+        return rows.map((row) => row && byKey.get(row[edge.field]))
+      }, root.rows)
+      return [id, rows] as const
+    }),
+  )
+  const columns = fields.map((s) => {
+    const sameName = fields.some((other) => other !== s && other.field.label === s.field.label)
+    const rows = rowsByEntity.get(s.table.id)
+    if (!rows) throw new Error("找不到关联后的实体记录。")
+    return {
+      label: sameName ? `${s.table.label}.${s.field.label}` : s.field.label,
+      ref: s.ref,
+      values: rows.map((row) => {
+        const value = row?.[s.field.id] ?? null
+        return typeof value === "string" && !value.trim() ? null : value
+      }),
     }
   })
-  const observed = new Map<Cell, Cell>()
-  const conflicts = new Set<Cell>()
-  let empty = 0
-  for (const row of root.rows) {
-    const key = readers[0](row)
-    const value = readers[1](row)
-    if (key === null || value === null) {
-      empty++
-      continue
-    }
-    if (observed.has(key) && observed.get(key) !== value) conflicts.add(key)
-    observed.set(key, value)
-  }
-  return {
-    source: fields[0].field.label,
-    target: fields[1].field.label,
-    scope: root.label,
-    matched: root.rows.length - empty,
-    empty,
-    distinct: observed.size,
-    conflicts: conflicts.size,
-    status: conflicts.size ? "conflict" : empty || !observed.size ? "incomplete" : "supported",
-  }
+  return dependencyAudit(root, columns)
 }
 
 export function askOntology(visible: Model, question: string, previous?: Plan): Answer | undefined {
   const q = normalize(question)
-  const dependency = /唯一(确定|决定|定位|推出|推断|对应)|函数依赖|能否推断|可以推断/.test(q)
+  const dependency = dependencyRequest(visible, q)
   const listMetrics =
     /(有哪些|有什么|哪些|列出|全部|所有|支持的)(业务|可用|分析|核心|可查的|的)?指标|指标(清单|列表|目录|有哪些|字典)/.test(
       q,
@@ -388,7 +384,7 @@ export function askOntology(visible: Model, question: string, previous?: Plan): 
   )
     return
   const model = analysisCatalog(visible)
-  const found = subjects(model, q, dependency)
+  const found = dependency ? [] : subjects(model, q)
   const verified = graph(model)
   const selected = [...new Set(found.flatMap((s) => (s.kind === "metric" ? [s.metric] : [])))]
   const entityIds = [...new Set(found.flatMap((s) => (s.kind === "metric" ? [] : [s.table.id])))]
@@ -419,25 +415,10 @@ export function askOntology(visible: Model, question: string, previous?: Plan): 
   const paths: ProofPath[] = []
   const notes: string[] = []
   const titles: string[] = []
-  const proof = dependency
-    ? dependencyProof(
-        model,
-        verified,
-        found.flatMap((s) => (s.kind === "field" ? [s] : [])),
-        paths,
-      )
-    : undefined
+  const proof = dependency ? dependencyProof(model, verified, dependency, paths) : undefined
   if (proof) {
-    const pair = `「${proof.source}」唯一确定「${proof.target}」`
-    if (proof.conflicts)
-      titles.push(`不能由${pair}。有 ${proof.conflicts} 个不同的${proof.source}值分别对应多个${proof.target}值。`)
-    if (proof.status === "supported")
-      titles.push(
-        `在当前可见快照中，可以由${pair}。所有 ${proof.distinct} 个不同的${proof.source}值都只对应一个${proof.target}值。`,
-      )
-    if (proof.status === "incomplete")
-      titles.push(`无法确认能否由${pair}。已配对的记录没有冲突，但仍有缺失值或样本不足。`)
-    notes.push("结论仅适用于当前可见数据，不作为永久业务规则，也不会新增关联。")
+    titles.push(proof.summary)
+    notes.push("仅核对当前可见快照，不继承问数筛选。观察到的对应关系不会成为永久业务规则或新关联。")
   } else if (listMetrics) {
     titles.push(`当前范围有 ${measures.length} 个可用指标。`)
     if (measures.length > metricProofs.length) notes.push("先展示前 20 项，请输入具体名称查看更多口径。")
@@ -568,10 +549,11 @@ export function askOntology(visible: Model, question: string, previous?: Plan): 
   const summary = titles.join("")
   const evidence: OntologyEvidence = {
     kind: "explanation",
-    dependency: proof,
-    title: proof
-      ? "字段依赖检查"
-      : listMetrics
+    dependency: proof?.dependency,
+    hierarchy: proof?.hierarchy,
+    title:
+      proof?.title ??
+      (listMetrics
         ? "可用指标"
         : listTables
           ? "实体关系"
@@ -579,7 +561,7 @@ export function askOntology(visible: Model, question: string, previous?: Plan): 
             ? "字段与维度"
             : paths.length
               ? "关联依据"
-              : "指标口径",
+              : "指标口径"),
     summary,
     metrics: metricProofs,
     paths,

@@ -1,6 +1,10 @@
 import type { Answer } from "./model"
 
 export const kinds = [
+  "matrix",
+  "grouped",
+  "stacked",
+  "multiLine",
   "line",
   "bar",
   "pie",
@@ -20,6 +24,10 @@ export const kinds = [
 ] as const
 export type Kind = (typeof kinds)[number]
 export const labels: Record<Kind, string> = {
+  matrix: "交叉热力图",
+  grouped: "分组柱状图",
+  stacked: "堆叠柱状图",
+  multiLine: "多系列折线图",
   number: "关键指标",
   line: "折线图",
   bar: "柱状图",
@@ -39,6 +47,24 @@ export const labels: Record<Kind, string> = {
 }
 
 export function options(a: Answer): Kind[] {
+  if (a.pivot) {
+    const m = a.pivot
+    const choices: Kind[] = ["matrix"]
+    if (m.columns.length < 2 || m.columns.length > 7 || m.rows.length > 30) return choices
+    if (
+      a.plan.grain &&
+      m.rows.length > 1 &&
+      consecutive(
+        m.rows.map((r) => r.label),
+        a.plan.grain,
+      )
+    )
+      choices.push("multiLine")
+    if (m.additive && m.cells.every((row) => row.every((c) => c.value !== null && c.value >= 0)))
+      choices.push("stacked")
+    if (m.rows.length * m.columns.length <= 96) choices.push("grouped")
+    return choices
+  }
   const out: Kind[] = []
   if (a.dimension && a.rows.length) {
     out.push("bar", "horizontal")
@@ -81,9 +107,24 @@ export function options(a: Answer): Kind[] {
   if (a.contribution || a.drivers) out.push("bridge")
   return out
 }
+function consecutive(labels: string[], grain: NonNullable<Answer["plan"]["grain"]>) {
+  return labels.slice(1).every((value, i) => {
+    const before = labels[i]
+    if (grain === "year") return Number(value) === Number(before) + 1
+    if (grain === "month")
+      return (
+        Number(value.slice(0, 4)) * 12 + Number(value.slice(-2)) ===
+        Number(before.slice(0, 4)) * 12 + Number(before.slice(-2)) + 1
+      )
+    return Date.parse(value) - Date.parse(before) === (grain === "day" ? 1 : 7) * 86400000
+  })
+}
+
 export function recommend(a: Answer): Kind {
   const choices = options(a)
   if (a.visual && choices.includes(a.visual)) return a.visual
+  if (choices.includes("multiLine") && !a.plan.compare) return "multiLine"
+  if (a.pivot) return "matrix"
   if (choices.includes("bridge")) return "bridge"
   if (choices.includes("rank")) return "rank"
   if (choices.includes("heat") && a.plan.grain === "day" && a.rows.length > 45) return "heat"
@@ -100,6 +141,8 @@ export function recommend(a: Answer): Kind {
 export function chartRequest(q: string) {
   const text = q
     .replace(/饼图/g, "环形图")
+    .replace(/堆积柱状图|堆叠图|堆叠柱图/g, "堆叠柱状图")
+    .replace(/多条折线图|多折线图/g, "多系列折线图")
     .replace(/柱线图|双轴图/g, "组合图")
     .replace(/水平柱状图|横向柱状图/g, "条形图")
   const kind = kinds

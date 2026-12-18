@@ -161,7 +161,7 @@ button.interpret svg {
     gap: 8px;
   }
   .switch-chart select {
-    max-width: 108px;
+    max-width: 122px;
   }
   .analysis-text {
     font-size: 14px;
@@ -245,4 +245,40 @@ button.interpret svg {
 }
 .stats p {
   margin-top: 5px;
+}
+.analysis-text .finding {
+  padding: 9px 0;
+  font-variant-numeric: tabular-nums;
+}
+.finding + .finding {
+  border-top: 1px solid var(--line);
+}
+.analysis-text .finding p {
+  margin: 4px 0;
+}
+.analysis-text .finding p + p {
+  font-size: 0.94em;
+  color: #53617a;
+}
+.finding b {
+  color: var(--ink);
+  margin-right: 9px;
+}
+.fact-ref {
+  background: var(--tint);
+  color: #2a4eba;
+  line-height: 24px;
+  font-size: 12px;
+  padding: 0 8px;
+  margin-right: 8px;
+  border-radius: 6px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+.fact-ref:hover,
+.analysis-text [data-fact]:focus {
+  background: var(--tint);
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: 4px;
 }

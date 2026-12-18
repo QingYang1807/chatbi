@@ -193,7 +193,7 @@ for (const mode of ["rules", "model", "hybrid"] as const) {
     usage,
     costPerSuccess: all.both.count ? usage.cost / all.both.count : null,
   }
-  console.log(mode, JSON.stringify(all), JSON.stringify(usage))
+  if (!Bun.argv.includes("--stdout-only")) console.log(mode, JSON.stringify(all), JSON.stringify(usage))
   results.push(record)
 }
 if (!live) console.warn("未检测到指定的本地模型或已选择离线模式。仅完成规则评估。")
@@ -204,7 +204,8 @@ const data = {
   currency: "CNY，模型 API 增量费用，不含本机电费与硬件。",
   results,
 }
-if (!development)
+if (Bun.argv.includes("--stdout-only")) console.log(JSON.stringify(data))
+else if (!development)
   await Bun.write(
     new URL(live ? "./eval/results.json" : "./eval/results-offline.json", import.meta.url),
     `${JSON.stringify(data, null, 2)}\n`,

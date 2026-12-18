@@ -1,0 +1,519 @@
+{
+  "generatedAt": "2026-12-18T13:34:51.011Z",
+  "model": null,
+  "source": "六笔合成订单。kit 为项目验收题，manual-example 为逐条编写题，synthetic 为模板题，非真实客户数据。",
+  "currency": "CNY，模型 API 增量费用，不含本机电费与硬件。",
+  "results": [
+    {
+      "mode": "rules",
+      "all": {
+        "total": 116,
+        "numeric": {
+          "count": 80,
+          "of": 80,
+          "rate": 1
+        },
+        "semantic": {
+          "count": 80,
+          "of": 80,
+          "rate": 1
+        },
+        "both": {
+          "count": 80,
+          "of": 80,
+          "rate": 1
+        },
+        "coverage": {
+          "count": 80,
+          "of": 80,
+          "rate": 1
+        },
+        "refusal": {
+          "count": 36,
+          "of": 36,
+          "rate": 1
+        },
+        "refusalType": {
+          "count": 36,
+          "of": 36,
+          "rate": 1
+        },
+        "clarified": 7,
+        "errors": 0,
+        "p50ms": 0.15,
+        "p95ms": 0.44,
+        "missed": []
+      },
+      "sections": {
+        "development": {
+          "total": 98,
+          "numeric": {
+            "count": 68,
+            "of": 68,
+            "rate": 1
+          },
+          "semantic": {
+            "count": 68,
+            "of": 68,
+            "rate": 1
+          },
+          "both": {
+            "count": 68,
+            "of": 68,
+            "rate": 1
+          },
+          "coverage": {
+            "count": 68,
+            "of": 68,
+            "rate": 1
+          },
+          "refusal": {
+            "count": 30,
+            "of": 30,
+            "rate": 1
+          },
+          "refusalType": {
+            "count": 30,
+            "of": 30,
+            "rate": 1
+          },
+          "clarified": 6,
+          "errors": 0,
+          "p50ms": 0.15,
+          "p95ms": 0.47,
+          "missed": []
+        },
+        "holdout": {
+          "total": 18,
+          "numeric": {
+            "count": 12,
+            "of": 12,
+            "rate": 1
+          },
+          "semantic": {
+            "count": 12,
+            "of": 12,
+            "rate": 1
+          },
+          "both": {
+            "count": 12,
+            "of": 12,
+            "rate": 1
+          },
+          "coverage": {
+            "count": 12,
+            "of": 12,
+            "rate": 1
+          },
+          "refusal": {
+            "count": 6,
+            "of": 6,
+            "rate": 1
+          },
+          "refusalType": {
+            "count": 6,
+            "of": 6,
+            "rate": 1
+          },
+          "clarified": 1,
+          "errors": 0,
+          "p50ms": 0.18,
+          "p95ms": 0.41,
+          "missed": []
+        },
+        "synthetic": {
+          "total": 78,
+          "numeric": {
+            "count": 48,
+            "of": 48,
+            "rate": 1
+          },
+          "semantic": {
+            "count": 48,
+            "of": 48,
+            "rate": 1
+          },
+          "both": {
+            "count": 48,
+            "of": 48,
+            "rate": 1
+          },
+          "coverage": {
+            "count": 48,
+            "of": 48,
+            "rate": 1
+          },
+          "refusal": {
+            "count": 30,
+            "of": 30,
+            "rate": 1
+          },
+          "refusalType": {
+            "count": 30,
+            "of": 30,
+            "rate": 1
+          },
+          "clarified": 6,
+          "errors": 0,
+          "p50ms": 0.12,
+          "p95ms": 0.33,
+          "missed": []
+        },
+        "manual-example": {
+          "total": 31,
+          "numeric": {
+            "count": 25,
+            "of": 25,
+            "rate": 1
+          },
+          "semantic": {
+            "count": 25,
+            "of": 25,
+            "rate": 1
+          },
+          "both": {
+            "count": 25,
+            "of": 25,
+            "rate": 1
+          },
+          "coverage": {
+            "count": 25,
+            "of": 25,
+            "rate": 1
+          },
+          "refusal": {
+            "count": 6,
+            "of": 6,
+            "rate": 1
+          },
+          "refusalType": {
+            "count": 6,
+            "of": 6,
+            "rate": 1
+          },
+          "clarified": 1,
+          "errors": 0,
+          "p50ms": 0.19,
+          "p95ms": 0.44,
+          "missed": []
+        },
+        "kit": {
+          "total": 7,
+          "numeric": {
+            "count": 7,
+            "of": 7,
+            "rate": 1
+          },
+          "semantic": {
+            "count": 7,
+            "of": 7,
+            "rate": 1
+          },
+          "both": {
+            "count": 7,
+            "of": 7,
+            "rate": 1
+          },
+          "coverage": {
+            "count": 7,
+            "of": 7,
+            "rate": 1
+          },
+          "refusal": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "refusalType": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "clarified": 0,
+          "errors": 0,
+          "p50ms": 0.26,
+          "p95ms": 1.86,
+          "missed": []
+        },
+        "单问": {
+          "total": 70,
+          "numeric": {
+            "count": 70,
+            "of": 70,
+            "rate": 1
+          },
+          "semantic": {
+            "count": 70,
+            "of": 70,
+            "rate": 1
+          },
+          "both": {
+            "count": 70,
+            "of": 70,
+            "rate": 1
+          },
+          "coverage": {
+            "count": 70,
+            "of": 70,
+            "rate": 1
+          },
+          "refusal": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "refusalType": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "clarified": 0,
+          "errors": 0,
+          "p50ms": 0.18,
+          "p95ms": 0.41,
+          "missed": []
+        },
+        "多轮": {
+          "total": 10,
+          "numeric": {
+            "count": 10,
+            "of": 10,
+            "rate": 1
+          },
+          "semantic": {
+            "count": 10,
+            "of": 10,
+            "rate": 1
+          },
+          "both": {
+            "count": 10,
+            "of": 10,
+            "rate": 1
+          },
+          "coverage": {
+            "count": 10,
+            "of": 10,
+            "rate": 1
+          },
+          "refusal": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "refusalType": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "clarified": 0,
+          "errors": 0,
+          "p50ms": 0.18,
+          "p95ms": 1.86,
+          "missed": []
+        },
+        "歧义": {
+          "total": 7,
+          "numeric": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "semantic": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "both": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "coverage": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "refusal": {
+            "count": 7,
+            "of": 7,
+            "rate": 1
+          },
+          "refusalType": {
+            "count": 7,
+            "of": 7,
+            "rate": 1
+          },
+          "clarified": 7,
+          "errors": 0,
+          "p50ms": 0.02,
+          "p95ms": 0.06,
+          "missed": []
+        },
+        "误导": {
+          "total": 7,
+          "numeric": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "semantic": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "both": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "coverage": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "refusal": {
+            "count": 7,
+            "of": 7,
+            "rate": 1
+          },
+          "refusalType": {
+            "count": 7,
+            "of": 7,
+            "rate": 1
+          },
+          "clarified": 0,
+          "errors": 0,
+          "p50ms": 0.03,
+          "p95ms": 0.06,
+          "missed": []
+        },
+        "超范围": {
+          "total": 8,
+          "numeric": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "semantic": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "both": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "coverage": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "refusal": {
+            "count": 8,
+            "of": 8,
+            "rate": 1
+          },
+          "refusalType": {
+            "count": 8,
+            "of": 8,
+            "rate": 1
+          },
+          "clarified": 0,
+          "errors": 0,
+          "p50ms": 0.02,
+          "p95ms": 0.03,
+          "missed": []
+        },
+        "权限": {
+          "total": 7,
+          "numeric": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "semantic": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "both": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "coverage": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "refusal": {
+            "count": 7,
+            "of": 7,
+            "rate": 1
+          },
+          "refusalType": {
+            "count": 7,
+            "of": 7,
+            "rate": 1
+          },
+          "clarified": 0,
+          "errors": 0,
+          "p50ms": 0.01,
+          "p95ms": 0.03,
+          "missed": []
+        },
+        "缺数据": {
+          "total": 7,
+          "numeric": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "semantic": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "both": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "coverage": {
+            "count": 0,
+            "of": 0,
+            "rate": null
+          },
+          "refusal": {
+            "count": 7,
+            "of": 7,
+            "rate": 1
+          },
+          "refusalType": {
+            "count": 7,
+            "of": 7,
+            "rate": 1
+          },
+          "clarified": 0,
+          "errors": 0,
+          "p50ms": 0.11,
+          "p95ms": 0.18,
+          "missed": []
+        }
+      },
+      "usage": {
+        "limits": {
+          "allowRemote": false,
+          "dailyCalls": 200,
+          "dailyCost": 0,
+          "context": 4096
+        },
+        "calls": 0,
+        "tokens": 0,
+        "cost": 0
+      },
+      "costPerSuccess": 0
+    }
+  ]
+}

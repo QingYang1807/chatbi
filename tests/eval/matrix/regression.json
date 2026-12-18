@@ -1,0 +1,173 @@
+{
+  "mode": "rules",
+  "answered": 14,
+  "refused": 4,
+  "results": [
+    {
+      "id": 1,
+      "stop": false,
+      "ok": true,
+      "total": 2000,
+      "axes": [
+        "行业",
+        "服务包"
+      ]
+    },
+    {
+      "id": 2,
+      "stop": false,
+      "ok": true,
+      "total": 450,
+      "axes": [
+        "行业",
+        "服务包"
+      ]
+    },
+    {
+      "id": 3,
+      "stop": false,
+      "ok": true,
+      "total": 190,
+      "axes": [
+        "行业",
+        "服务包"
+      ]
+    },
+    {
+      "id": 4,
+      "stop": false,
+      "ok": true,
+      "total": 190,
+      "axes": [
+        "行业",
+        "团队规模"
+      ]
+    },
+    {
+      "id": 5,
+      "stop": false,
+      "ok": true,
+      "total": 5,
+      "axes": [
+        "服务包",
+        "行业"
+      ]
+    },
+    {
+      "id": 6,
+      "stop": false,
+      "ok": true,
+      "total": 22.5,
+      "axes": [
+        "行业",
+        "服务包"
+      ]
+    },
+    {
+      "id": 7,
+      "stop": false,
+      "ok": true,
+      "total": 2000,
+      "axes": [
+        "团队规模",
+        "签约方式"
+      ]
+    },
+    {
+      "id": 8,
+      "stop": false,
+      "ok": true,
+      "total": 2000,
+      "previous": 600,
+      "axes": [
+        "月",
+        "服务包"
+      ]
+    },
+    {
+      "id": 9,
+      "stop": false,
+      "ok": true,
+      "total": 160,
+      "axes": [
+        "月",
+        "签约方式"
+      ]
+    },
+    {
+      "id": 10,
+      "stop": false,
+      "ok": true,
+      "total": 5,
+      "axes": [
+        "服务包",
+        "团队规模"
+      ]
+    },
+    {
+      "id": 11,
+      "stop": false,
+      "ok": true,
+      "total": 850,
+      "axes": [
+        "行业",
+        "服务包"
+      ]
+    },
+    {
+      "id": 12,
+      "stop": false,
+      "ok": true,
+      "total": 300,
+      "axes": [
+        "行业",
+        "服务包"
+      ]
+    },
+    {
+      "id": 13,
+      "stop": false,
+      "ok": true,
+      "total": 2000,
+      "axes": [
+        "行业",
+        "服务包"
+      ]
+    },
+    {
+      "id": 14,
+      "stop": false,
+      "ok": true,
+      "total": 450,
+      "previous": 135,
+      "axes": [
+        "行业",
+        "服务包"
+      ]
+    },
+    {
+      "id": 15,
+      "stop": true,
+      "ok": true,
+      "reason": "交叉分析请指定两个维度，例如按地区和渠道交叉统计销售额。"
+    },
+    {
+      "id": 16,
+      "stop": true,
+      "ok": true,
+      "reason": "请指定已定义的指标，如销售额、毛利润、记录数、毛利率、订单量。"
+    },
+    {
+      "id": 17,
+      "stop": true,
+      "ok": true,
+      "reason": "请最多选择两个分组维度。"
+    },
+    {
+      "id": 18,
+      "stop": true,
+      "ok": true,
+      "reason": "未识别“不含”，请使用本体中的指标、维度和实际取值。"
+    }
+  ]
+}

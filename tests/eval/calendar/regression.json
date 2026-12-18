@@ -1,0 +1,344 @@
+{
+  "mode": "rules",
+  "answers": {
+    "pass": 20,
+    "total": 20,
+    "missed": []
+  },
+  "refusals": {
+    "pass": 8,
+    "total": 8,
+    "missed": []
+  },
+  "results": [
+    {
+      "id": 1,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 98,
+        "values": {
+          "销售额": 98
+        }
+      }
+    },
+    {
+      "id": 2,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 777,
+        "values": {
+          "销售额": 777
+        }
+      }
+    },
+    {
+      "id": 3,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "订单量",
+        "total": 5,
+        "values": {
+          "订单量": 5
+        }
+      }
+    },
+    {
+      "id": 4,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 188,
+        "values": {
+          "销售额": 188
+        }
+      }
+    },
+    {
+      "id": 5,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "去重客户数",
+        "total": 2,
+        "values": {
+          "去重客户数": 2
+        }
+      }
+    },
+    {
+      "id": 6,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 3780,
+        "values": {
+          "销售额": 3780
+        }
+      }
+    },
+    {
+      "id": 7,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "毛利润",
+        "total": 99,
+        "values": {
+          "毛利润": 99
+        }
+      }
+    },
+    {
+      "id": 8,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 1001,
+        "values": {
+          "销售额": 1001
+        }
+      }
+    },
+    {
+      "id": 9,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "毛利润",
+        "total": -18,
+        "values": {
+          "毛利润": -18
+        }
+      }
+    },
+    {
+      "id": 10,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 720,
+        "values": {
+          "销售额": 720
+        }
+      }
+    },
+    {
+      "id": 11,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "毛利润",
+        "total": 203,
+        "values": {
+          "毛利润": 203
+        }
+      }
+    },
+    {
+      "id": 12,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 780,
+        "previous": 933,
+        "values": {
+          "销售额": 780
+        }
+      }
+    },
+    {
+      "id": 13,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 965,
+        "values": {
+          "销售额": 965
+        }
+      }
+    },
+    {
+      "id": 14,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 320,
+        "values": {
+          "销售额": 320
+        }
+      }
+    },
+    {
+      "id": 15,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "毛利润",
+        "total": 42,
+        "values": {
+          "毛利润": 42
+        }
+      }
+    },
+    {
+      "id": 16,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "毛利润",
+        "total": 141,
+        "values": {
+          "毛利润": 141
+        }
+      }
+    },
+    {
+      "id": 17,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "销售额",
+        "total": 1121,
+        "values": {
+          "华东": 1121
+        }
+      }
+    },
+    {
+      "id": 18,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "毛利润",
+        "total": 222,
+        "values": {
+          "直营": 99
+        }
+      }
+    },
+    {
+      "id": 19,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "客单价",
+        "total": 157.66666666666666,
+        "values": {
+          "客单价": 157.66666666666666
+        }
+      }
+    },
+    {
+      "id": 20,
+      "stop": false,
+      "ok": true,
+      "semantic": true,
+      "numeric": true,
+      "actual": {
+        "label": "毛利率",
+        "total": 10.259067357512954,
+        "values": {
+          "毛利率": 10.259067357512954
+        }
+      }
+    },
+    {
+      "id": 21,
+      "stop": true,
+      "ok": true,
+      "reason": "指定的日期不存在。"
+    },
+    {
+      "id": 22,
+      "stop": true,
+      "ok": true,
+      "reason": "请指定有效的开始和结束日期。"
+    },
+    {
+      "id": 23,
+      "stop": true,
+      "ok": true,
+      "reason": "未识别“或”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 24,
+      "stop": true,
+      "ok": true,
+      "reason": "未识别“不含”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 25,
+      "stop": true,
+      "ok": true,
+      "reason": "未识别“去掉限制”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 26,
+      "stop": true,
+      "ok": true,
+      "reason": "请指定已定义的指标，如销售额、毛利润、记录数、毛利率、订单量。"
+    },
+    {
+      "id": 27,
+      "stop": true,
+      "ok": true,
+      "reason": "未识别“华南”，请使用本体中的指标、维度和实际取值。"
+    },
+    {
+      "id": 28,
+      "stop": true,
+      "ok": true,
+      "reason": "请指定已定义的指标，如销售额、记录数、订单量、客单价、去重客户数。"
+    }
+  ]
+}

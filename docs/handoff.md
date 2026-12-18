@@ -1,5 +1,18 @@
 # ChatBI 开发交接
 
+## v0.4.0 接手入口
+
+新版在 `ossie-workspace`，发布基线为同名版本标签。先核对当前 Git 工作树与远端，不覆盖本机未提交内容。先读 [运行说明](../README.md)、[问数口径](query.md)、[本体关系](ossie.md)、[模型与分析](assistant.md) 和 [部署说明](operations.md)。线上接入清扬统一登录、Codex CLI 及 API，个人账号的真实登录后验收仍需使用获授权身份。
+
+- 二维透视从 `server/query.ts` 编译字段与筛选，`server/pivot.ts` 计算各层汇总。交叉表使用 `src/Pivot.tsx`，图表资格在 `shared/visual.ts`，层级证据在 `server/dependency.ts`。
+- `server/brief.ts` 核验结构化事实引用。前端 `src/Narrative.tsx` 中可以逐项定位。历史 Markdown 继续可读。
+- 本机执行 `bun run check`、`bun run typecheck:tsc`、`bun run build`、`bun run test:unit`、`bun run test:eval` 和 `bun run test:browser`。六套合成数据共 262 题。模型实测单独运行，见模型说明。
+- 仍处在受控试点。后续优先用获准的独立客户题和实际数据验证，核对真实登录和不同网络下的延迟。多源权限、持续同步、真实支付与异地恢复仍未验收。
+
+## 历史版本记录
+
+下文只描述早期版本，当时的认证、模型和测试状态已经过时。
+
 基线为 ossie-workspace 的 50bdd69。远端 main 仍是旧演示。基线在隔离内存数据库和 Chrome 1440×960、390×844 通过全部 28 项原测试与浏览器流程。桌面与手机由智能问数页直接进入示例，底部可追问，图表顶栏打开查询依据，左侧栏底部进入个人空间，手机使用左上角展开菜单。
 
 复查用 bun run check、bun run typecheck:tsc、bun run build，然后从 tests 目录运行 bun test 与 node --experimental-strip-types browser.ts。固定样例用订单逐笔按分相加核对，近十二个月 5739492.31 元，上年同期 4558569.52 元。不得将模拟数据作为真实业务效果。

@@ -4,6 +4,7 @@ import { z } from "zod"
 import type { Answer, Cell, Field, Metric, Model, Plan, Provider, Relation, Table } from "../shared/model"
 import { QueryClarification, resolveIntent } from "../shared/intent"
 import { analysisCatalog, planMeasures, ratioDefinition } from "./analysis"
+import { executePivot } from "./pivot"
 import { precision } from "./reconcile"
 import { collectPaths } from "./ontology-reasoning"
 export { QueryClarification }
@@ -25,6 +26,7 @@ export const planSchema = z.strictObject({
     })
     .optional(),
   group: z.string().optional(),
+  pivot: z.string().min(1).optional(),
   grain: z.enum(["day", "week", "month", "year"]).optional(),
   start: z.iso.date().optional(),
   end: z.iso.date().optional(),
@@ -115,6 +117,7 @@ function differs(original: Plan, plan: Plan) {
     original.end !== plan.end ||
     original.compare !== plan.compare ||
     original.group !== plan.group ||
+    original.pivot !== plan.pivot ||
     original.grain !== plan.grain ||
     original.limit !== plan.limit ||
     original.order !== plan.order ||
@@ -139,6 +142,12 @@ class Wording extends Error {
 
 function answer(model: Model, question: string, plan: Plan) {
   const result = execute(model, plan)
+  const count = compact(question).match(/([\d一二两三四五六七八九十]+)个([^个]+?)(?:各|分别)/)
+  if (count && plan.group && !plan.limit) {
+    const field = model.tables.flatMap((t) => t.fields.filter((f) => `${t.id}.${f.id}` === plan.group))[0]
+    if (field && names(field).includes(count[2]) && result.rows.length !== numeral(count[1]))
+      throw new Error(`当前条件有 ${result.rows.length} 个${field.label}，请指定目标范围或去掉数量限制。`)
+  }
   if (/占比|构成|份额|饼图/.test(question)) {
     if (plan.limit || result.total <= 0 || result.rows.some((r) => r.value < 0))
       throw new Error("占比要求完整分组、非负值及非零合计。")
@@ -180,6 +189,7 @@ function amend(model: Model, previous: Plan, phrase: string): Plan | undefined {
     table.fields.map((field) => ({ id: `${table.id}.${field.id}`, field })),
   )
   const active = fields.find((f) => f.id === previous.group)
+  const column = fields.find((f) => f.id === previous.pivot)
   const selected = model.metrics.filter((m) => names(m).includes(to))
   if (from && (/^(?:时间|日期|时间范围)$/.test(from) || previous.relative === from)) {
     if (!previous.start) throw new Error("上次查询没有指定时间范围。")
@@ -194,10 +204,15 @@ function amend(model: Model, previous: Plan, phrase: string): Plan | undefined {
     if (changed.kind !== "ready") throw new Error(changed.message)
     return changed.plan
   }
-  if (from && active && (names(active.field).includes(from) || /^(?:分组|维度|分组维度)$/.test(from))) {
+  const replaceColumn =
+    from && column && (names(column.field).includes(from) || /^(?:列|列维度|交叉维度)$/.test(from))
+  if (
+    replaceColumn ||
+    (from && active && (names(active.field).includes(from) || /^(?:分组|维度|分组维度|行维度)$/.test(from)))
+  ) {
     const targets = fields.filter((f) => f.field.type === "text" && names(f.field).includes(to))
     if (targets.length !== 1) throw new Error("请指定一个可用的新分组维度。")
-    return { ...previous, group: targets[0].id }
+    return replaceColumn ? { ...previous, pivot: targets[0].id } : { ...previous, group: targets[0].id }
   }
   if (addition && selected.length === 1) {
     return { ...previous, measures: [...(previous.measures ?? [previous.metric]), selected[0].id] }
@@ -221,10 +236,12 @@ function amend(model: Model, previous: Plan, phrase: string): Plan | undefined {
     throw new Error("该维度已有筛选，请明确要替换哪个值。")
   const result = resolveIntent(previous, { type: "setFilter", ...filter }, model)
   if (result.kind !== "ready") throw new Error(result.message)
+  if (previous.pivot === filter.field) return { ...result.plan, pivot: undefined }
   if (previous.group !== filter.field) return result.plan
   return {
     ...result.plan,
-    group: undefined,
+    group: previous.pivot,
+    pivot: undefined,
     contribution: undefined,
     order: undefined,
     limit: undefined,
@@ -243,9 +260,6 @@ function spoken(text: string, model: Model, previous?: Plan) {
     if (known.has(label)) throw new QueryClarification("是否使用这个指标？", [text.replace(typo[0], label)])
   }
   const terms: Record<string, string> = {
-    卖了多少钱: "销售额",
-    卖了多少元: "销售额",
-    卖出多少钱: "销售额",
     成交多少钱: "销售额",
     赚了多少毛利: "毛利润",
     毛利: "毛利润",
@@ -266,11 +280,11 @@ function spoken(text: string, model: Model, previous?: Plan) {
       labels: ["客单价"],
     },
     {
-      forms: /多少个?不同的客户下过单|多少人下单|多少客户下单|有几个人下单|多少人买过|多少个?客户买过/g,
+      forms: /(?:多少|几)(?:[个位名家]?(?:不同的?)?客户|个人|人)(?:下过?单|买过)/g,
       labels: ["去重客户数", "下单客户数", "客户数"],
     },
     {
-      forms: /(?:成交|卖出?|下|接|出)了?(?:多少|几)(?:笔订单|个订单|单)|多少笔订单/g,
+      forms: /(?:成交|卖出?|下|接|出)了?(?:多少|几)(?:笔订单|个订单|单)|(?:多少|几)(?:笔|个)订单/g,
       labels: ["订单量", "订单数"],
     },
   ]
@@ -281,7 +295,8 @@ function spoken(text: string, model: Model, previous?: Plan) {
       [...known].some((t) => t.includes(word) && sentence.includes(t)) ? word : label,
     )
   }, text)
-  const sales = phrases.replace(/(?:多|少)卖(?:出)?了?(?:多少|几)(元|块钱|钱|件|单)?/g, (word, unit?: string) => {
+  const sales = phrases.replace(/[多少]?卖出?了?(?:多少|几)(元|块钱|钱|件|单)?/g, (word, unit?: string) => {
+    if ([...known].some((t) => t.includes(word) && text.includes(t))) return word
     const amount = known.has("销售额") ? "销售额" : undefined
     const quantity = known.has("销量") ? "销量" : undefined
     if (!unit) {
@@ -295,7 +310,7 @@ function spoken(text: string, model: Model, previous?: Plan) {
       )
         return ""
       if (amount && quantity)
-        throw new QueryClarification("你想比较销售金额还是件数？", [
+        throw new QueryClarification("你想查询销售金额还是件数？", [
           text.replace(word, amount),
           text.replace(word, quantity),
         ])
@@ -305,9 +320,19 @@ function spoken(text: string, model: Model, previous?: Plan) {
     return amount ?? (!unit ? quantity : undefined) ?? word
   })
   const unambiguous = sales.replace(
-    /赚了多少毛利|卖了多少钱|卖了多少元|卖出多少钱|成交多少钱|毛利(?!润|率)|单子|订单笔数|最赚钱|最挣钱/g,
+    /赚了多少毛利|赚了?多少(?:钱|元)|成交多少钱|毛利(?!润|率)|单子|订单笔数|最赚钱|最挣钱/g,
     (word) => {
       if ([...known].some((t) => t.includes(word) && text.includes(t))) return word
+      if (/^赚.*[钱元]$/.test(word)) {
+        if (profit.length > 1)
+          throw new QueryClarification(
+            "请指定利润口径。",
+            profit.map((m) => text.replace(word, m.label)),
+          )
+        return profit[0]?.agg === "sum" && /^(?:营业|销售|毛|净)?利润$|^(?:毛利|净利)$/.test(profit[0].label)
+          ? profit[0].label
+          : word
+      }
       const label = terms[word]
       if (label === "毛利润最高" && profit.length > 1)
         throw new QueryClarification(
@@ -345,7 +370,7 @@ function spoken(text: string, model: Model, previous?: Plan) {
     .replace(/(同比|环比|去年同期|上年同期)(?:也要|也给我|也加上|一起要|也列出来)/g, "$1")
     .replace(/(?:拆开|拆成明细|分开统计)/g, "拆解")
     .replace(/(?:最近|过去|近)(?:半个?年)/g, "近6个月")
-    .replace(/上一个(月|季度|星期)/g, "上$1")
+    .replace(/上(?:一个?|个)(月|季度|星期|周)/g, "上$1")
     .replace(/上星期/g, "上周")
     .replace(/(?:这|当)个?季度/g, "本季度")
     .replace(/(?:这个|这|当)月/g, "本月")
@@ -357,6 +382,7 @@ function spoken(text: string, model: Model, previous?: Plan) {
     .replace(/^把(.+?)(?:给)?(?:去掉|取消|移除|清除)(?:吧)?$/, "去掉$1")
     .replace(/^不(?:再)?(?:看|做)(同比|环比|对比|排名|排序)了?$/, "取消$1")
     .replace(/(?:改按|换成按)/g, "按")
+    .replace(/^(?:改看|换看)/, "改成")
     .replace(/由高到低/g, "从高到低")
     .replace(/由低到高/g, "从低到高")
     .replace(/各月(?!份)|每个月份|各月份/g, "每月")
@@ -396,7 +422,17 @@ function mentions<T>(text: string, terms: { token: string; item: T }[]) {
 }
 
 function parse(model: Model, question: string, previous?: Plan, suggestion?: Suggestion): Plan {
-  const original = spoken(compact(question), model, previous)
+  const phrase = compact(question)
+  const cross = /交叉|透视|矩阵|二维|×/.test(phrase)
+  if (previous?.pivot && /^(?:取消|去掉|移除)(?:透视表?|交叉分析|列维度)$/.test(phrase))
+    return { ...previous, pivot: undefined }
+  if (previous?.pivot && previous.group && /^(?:行列互换|交换行列|转置)$/.test(phrase))
+    return { ...previous, group: previous.pivot, pivot: previous.group }
+  const original = spoken(
+    phrase.replace(/(?:数据)?透视表?|交叉(?:分析|统计|表格?)?|矩阵图?|二维|×/g, ""),
+    model,
+    previous,
+  )
     .replace(/(\d{4}年\d{1,2})([至到])(\d{1,2}月)/, "$1月$2$3")
     .replace(/^那(?=.+呢$)/, "")
   if (previous) {
@@ -414,6 +450,7 @@ function parse(model: Model, question: string, previous?: Plan, suggestion?: Sug
     /^(?:只看|看看|查看|看)(?:排名|排在)第([\d一二两三四五六七八九十]+)(?:名|位)?的?(.*)$/,
   )
   if (previous?.group && ordinal) {
+    if (previous.pivot) throw new Error("请在交叉表中选择要分析的组合。")
     if (previous.contribution) throw new Error("贡献表按差额绝对值排序，请直接选择需要查看的分组。")
     const field = model.tables.flatMap((t) => t.fields.filter((f) => `${t.id}.${f.id}` === previous.group))[0]
     if (!field || (ordinal[2] && !names(field).includes(ordinal[2])))
@@ -458,6 +495,7 @@ function parse(model: Model, question: string, previous?: Plan, suggestion?: Sug
       return {
         ...previous,
         group: undefined,
+        pivot: undefined,
         grain: undefined,
         contribution: undefined,
         ...noRank,
@@ -588,12 +626,15 @@ function parse(model: Model, question: string, previous?: Plan, suggestion?: Sug
     throw new Error("请明确同比或环比，并指定比较增长率还是增减额。")
   if (amount && !rankBy) throw new Error("请明确指定按哪个维度比较增减额排名。")
   const limit = top ? numeral(top[2]) : best ? 1 : undefined
-  const dimensions = recognizeFields(model, range.rest.replace(top?.[0] ?? "", "").trim())
+  const dimensions = recognizeFields(model, range.rest.replace(top?.[0] ?? "", "").trim(), question, cross)
   const stripped = dimensions.rest
   const reset = /全部|所有|不限|清除筛选|取消筛选/.test(stripped)
   const filters = [
     ...(reset ? [] : (context?.filters ?? [])).filter(
-      (f) => !dimensions.filters.some((v) => v.field === f.field) && dimensions.group !== f.field,
+      (f) =>
+        !dimensions.filters.some((v) => v.field === f.field) &&
+        dimensions.group !== f.field &&
+        dimensions.pivot !== f.field,
     ),
     ...dimensions.filters,
   ]
@@ -610,15 +651,24 @@ function parse(model: Model, question: string, previous?: Plan, suggestion?: Sug
   if (dimensions.date && dimensions.date !== `${table.id}.${calendar?.field.id}`)
     throw new Error("趋势只支持指标来源表中的首个日期列。")
   const trend = grain || /趋势|走势|变化|折线|trend/.test(stripped) || dimensions.date
-  if (dimensions.group && trend) throw new Error("请分别查询时间趋势和分类明细，每次使用一个分组。")
+  if (trend && dimensions.pivot) throw new Error("交叉分析只支持两个维度。请去掉一个分组或时间粒度。")
+  const fixedRow = filters.some((f) => f.field === context?.group)
+  const fixedColumn = filters.some((f) => f.field === context?.pivot)
+  const inherit = !summary && !trend && !dimensions.group && !contribution
+  const pivot =
+    dimensions.pivot ??
+    (trend ? dimensions.group : inherit && !fixedRow && !fixedColumn ? context?.pivot : undefined)
+  if (cross && !pivot) throw new Error("交叉分析请指定两个维度，例如按地区和渠道交叉统计销售额。")
+  if (pivot && /占比|构成|份额|饼图/.test(stripped))
+    throw new Error("请先查交叉金额，再在表内选择行占比或列占比。")
   const group =
-    dimensions.group ??
+    (trend ? undefined : dimensions.group) ??
     (contribution && !context?.group
       ? model.tables
           .flatMap((t) => t.fields.map((f) => ({ id: `${t.id}.${f.id}`, label: f.label })))
           .find((f) => f.label === "品类" || f.label === "渠道")?.id
       : undefined) ??
-    (trend || summary || filters.some((f) => f.field === context?.group) ? undefined : context?.group)
+    (trend || summary ? undefined : fixedRow ? (fixedColumn ? undefined : context?.pivot) : context?.group)
   const start = range.start ?? context?.start
   const end = range.end ?? context?.end
   const granularity = trend
@@ -637,10 +687,14 @@ function parse(model: Model, question: string, previous?: Plan, suggestion?: Sug
     throw new Error("占比需要可加总的指标和一个分组维度。")
   }
   const unknown = stripped
+    .replace(/做(?:成|一个|个)?|一张|表格|看下|用(?=\s)/g, pivot ? "" : "$&")
+    .replace(/谁家/g, rank && group ? "" : "$&")
+    .replace(/[\d一二两三四五六七八九十]+个(?=\s+(?:各|分别))/, group && !rank ? "" : "$&")
+    .replace(/录得/g, "")
     .replace(/咱们|我们|这边儿?|那边儿?|这块|那块|这一部分|这一块/g, "")
     .replace(/把|将/g, /拆解|分组|统计|分析/.test(stripped) ? "" : "$&")
     .replace(/(?:增加|上升|增长|涨|跌|多|少)了?多少/g, compare || contribution ? "" : "$&")
-    .replace(/^分(?=\s)/, dimensions.group ? "" : "分")
+    .replace(/(^|[月日天周年])分(?=\s)/, dimensions.group ? "$1" : "$&")
     .replace(/改成|及|同时|展开/g, "")
     .replace(/月份/g, granularity === "month" ? "" : "$&")
     .replace(
@@ -681,7 +735,7 @@ function parse(model: Model, question: string, previous?: Plan, suggestion?: Sug
     throw new Wording("请说明要切换的指标、维度、筛选条件或时间。")
   }
   const sameGroup = (group && group === context?.group) || (granularity && granularity === context?.grain)
-  const retained = !rank && sameGroup ? context : undefined
+  const retained = !rank && sameGroup && !pivot ? context : undefined
   return {
     metric: metric.id,
     measures: ordered.length > 1 ? ordered.map((m) => m.id) : ordered.length ? undefined : context?.measures,
@@ -696,6 +750,7 @@ function parse(model: Model, question: string, previous?: Plan, suggestion?: Sug
     start,
     end,
     group,
+    pivot,
     grain: granularity,
     compare: compare ?? context?.compare ?? (contribution ? "year" : undefined),
     limit: rank ? limit : retained?.limit,
@@ -705,7 +760,7 @@ function parse(model: Model, question: string, previous?: Plan, suggestion?: Sug
   }
 }
 
-function recognizeFields(model: Model, text: string) {
+function recognizeFields(model: Model, text: string, question?: string, cross = false) {
   const fields = model.tables.flatMap((table) =>
     table.fields.map((field) => ({
       table,
@@ -738,9 +793,44 @@ function recognizeFields(model: Model, text: string) {
   if (new Set(filters.items.map((f) => f.field)).size !== filters.items.length)
     throw new Error("同一维度暂时只能筛选一个值。")
   const active = groups.items.filter((item) => !filters.items.some((f) => f.field === item.id))
-  if (active.length > 1) throw new Error("请一次选择一个维度分组。")
-  const date = active[0]?.field.type === "date" ? active[0].id : undefined
-  return { filters: filters.items, rest: groups.rest, group: date ? undefined : active[0]?.id, date }
+  if (active.length > 2 || (active.length > 1 && !question)) throw new Error("请最多选择两个分组维度。")
+  const date = active.find((item) => item.field.type === "date")?.id
+  if (date && active.every((item) => item.field.type === "date") && active.length > 1)
+    throw new Error("请只选一个时间轴。")
+  const order = (field: Field) =>
+    Math.min(
+      ...names(field)
+        .filter((n) => filters.rest.includes(n))
+        .map((n) => filters.rest.indexOf(n)),
+    )
+  const categories = active
+    .filter((item) => item.field.type === "text")
+    .sort((a, b) => order(a.field) - order(b.field))
+  const role = /(?:作为|设为|用作|做|为)(行|列)(?:维度)?/g
+  const axes = Array.from(groups.rest.matchAll(role), (match) => match[1])
+  if (axes.length) {
+    const bindings = categories.map(
+      (item) =>
+        names(item.field).flatMap((token) => {
+          const offset = filters.rest.indexOf(token)
+          if (offset < 0) return []
+          const axis = filters.rest.slice(offset + token.length).match(/^(?:作为|设为|用作|做|为)(行|列)/)
+          return axis ? [axis[1]] : []
+        })[0],
+    )
+    if (axes.length !== 2 || bindings.length !== 2 || !bindings.includes("行") || !bindings.includes("列"))
+      throw new Error("请明确指定一个行维度和一个列维度。")
+    return {
+      filters: filters.items,
+      rest: groups.rest.replace(role, ""),
+      group: categories[bindings.indexOf("行")].id,
+      pivot: categories[bindings.indexOf("列")].id,
+      date,
+    }
+  }
+  if (categories.length === 2 && question && !cross && !/各.+各|每个|按.+按|分组|拆分|细分/.test(text))
+    throw new QueryClarification("两个维度可以交叉分析。要同时查看每个组合吗？", [`${question}，交叉统计`])
+  return { filters: filters.items, rest: groups.rest, group: categories[0]?.id, pivot: categories[1]?.id, date }
 }
 
 function numeral(value: string) {
@@ -786,34 +876,59 @@ function period(
   anchor?: string,
   priorDate?: string,
 ): { rest: string; start?: string; end?: string; relative?: string } {
-  const opening = text.match(/(\d{4}年|今年|本年|去年)的?(?:头|前)([\d一二两三四五六七八九十]+)个?月/)
-  if (opening) {
+  // 省略年份的追问继承上次的年份。固定日期保存为绝对范围，不随看板刷新漂移。
+  function calendarYear(match: RegExpMatchArray) {
     if (!anchor) throw new Error("此指标的来源表没有可用的日期列。")
-    const count = numeral(opening[2])
-    if (count < 1 || count > 12) throw new Error("年度月份应在 1 至 12 之间。")
-    const fixed = /^\d/.test(opening[1])
-    const year = fixed
-      ? Number(opening[1].slice(0, 4))
-      : Number(anchor.slice(0, 4)) - (opening[1] === "去年" ? 1 : 0)
-    const start = iso(year, 1, 1)
-    const end = iso(year, count + 1, 0)
+    const fixed = /^\d/.test(match[1])
+    const source = match[1] ? anchor : (priorDate ?? anchor)
+    const year = fixed ? Number(match[1].slice(0, 4)) : Number(source.slice(0, 4)) - Number(match[1] === "去年")
+    if (year < 1000) throw new Error("指定的日期不存在。")
     return {
-      rest: text.replace(opening[0], ""),
+      year,
+      relative: fixed || (!match[1] && priorDate) ? undefined : match[0],
+    }
+  }
+  const half = text.match(/(\d{4}年|今年|本年|去年)?的?([上下])半年/)
+  const opening = text.match(/(\d{4}年|今年|本年|去年)的?(?:头|前)([\d一二两三四五六七八九十]+)个?月/)
+  const months = half ?? opening
+  if (months) {
+    const scope = calendarYear(months)
+    const month = half?.[2] === "下" ? 7 : 1
+    const count = half ? 6 : numeral(months[2])
+    if (count < 1 || count > 12) throw new Error("年度月份应在 1 至 12 之间。")
+    const start = iso(scope.year, month, 1)
+    const end = iso(scope.year, month + count, 0)
+    return {
+      rest: text.replace(months[0], ""),
       start,
-      end: start <= anchor && anchor < end ? anchor : end,
-      relative: fixed ? undefined : opening[0],
+      end: anchor && start <= anchor && anchor < end ? anchor : end,
+      relative: scope.relative,
     }
   }
   const interval = text.match(
-    /(\d{4}年\d{1,2}月(?:\d{1,2}日)?|\d{4}-\d{2})[至到~](\d{4}年\d{1,2}月(?:\d{1,2}日)?|\d{4}-\d{2}|\d{1,2}月)/,
+    /(\d{4}年\d{1,2}月(?:\d{1,2}[日号])?|\d{4}-\d{2})[至到~]((?:\d{4}年)?\d{1,2}月(?:\d{1,2}[日号])?|\d{4}-\d{2})/,
   )
   if (interval) {
-    const end = interval[2].length < 4 ? `${interval[1].slice(0, 4)}年${interval[2]}` : interval[2]
+    const end = /^\d{1,2}月/.test(interval[2]) ? `${interval[1].slice(0, 4)}年${interval[2]}` : interval[2]
     return {
       rest: text.replace(interval[0], ""),
       start: period(interval[1], anchor).start,
       end: period(end, anchor).end,
     }
+  }
+  const dayRange = text.match(
+    /(\d{4}年|今年|本年|去年)?(\d{1,2})月(\d{1,2})[日号](?:[至到~](?:(\d{1,2})月)?(\d{1,2})[日号])?/,
+  )
+  if (dayRange) {
+    const scope = calendarYear(dayRange)
+    const date = (month: string, day: string) =>
+      [scope.year, month.padStart(2, "0"), day.padStart(2, "0")].join("-")
+    const start = date(dayRange[2], dayRange[3])
+    const end = dayRange[5] ? date(dayRange[4] ?? dayRange[2], dayRange[5]) : start
+    if (!z.iso.date().safeParse(start).success || !z.iso.date().safeParse(end).success)
+      throw new Error("指定的日期不存在。")
+    if (start > end) throw new Error("开始日期不能晚于结束日期。")
+    return { rest: text.replace(dayRange[0], ""), start, end, relative: scope.relative }
   }
   const date = text.match(/(\d{4}-\d{2}-\d{2})(?:[至到~](\d{4}-\d{2}-\d{2}))?/)
   if (date) return { rest: text.replace(date[0], ""), start: date[1], end: date[2] ?? date[1] }
@@ -827,32 +942,48 @@ function period(
     }
   }
   const span = text.match(/(?:最近|过去|近)([\d零一二两三四五六七八九十]+)个?(天|日|周|月|年)/)
-  const fixed = text.match(/(\d{4})年(?!度)(?:(\d{1,2})月(?:(\d{1,2})日)?)?|(\d{4})-(\d{2})/)
+  const fixed = text.match(/(\d{4})年(?!度)(?:(\d{1,2})月)?|(\d{4})-(\d{2})/)
   const slice =
     !fixed && !span
       ? text.match(
           /(今年|本年|去年)?(?:第?([一二三四1-4])季度|q([1-4])|([\d一二三四五六七八九十]+)月(?:[至到~]([\d一二三四五六七八九十]+)月)?)/,
         )
       : null
-  const relative = text.match(
-    /今天|今日|昨天|昨日|上个月|上月|本月|这个月|本年|今年|去年|本季度|上季度|本季|上季|本周|上周|这周/,
+  const day = text.match(
+    /([今昨前][天日]|[本这上]周[一二三四五六日天])(?:[至到~]([今昨前][天日]|[本这上]?周[一二三四五六日天]))?/,
   )
+  if (day) {
+    if (!anchor) throw new Error("此指标的来源表没有可用的日期列。")
+    const weekday = (new Date(anchor).getUTCDay() + 6) % 7
+    function offset(part: string) {
+      if (!part.includes("周")) return -"今昨前".indexOf(part[0])
+      const index = "一二三四五六日".indexOf(part.at(-1) ?? "")
+      const lastWeek = part.startsWith("上") || (part.startsWith("周") && day?.[1].startsWith("上周"))
+      return (index < 0 ? 6 : index) - weekday - (lastWeek ? 7 : 0)
+    }
+    const start = shift(anchor, 0, offset(day[1]))
+    const end = day[2] ? shift(anchor, 0, offset(day[2])) : start
+    if (start > end) throw new Error("开始日期不能晚于结束日期。")
+    if (end > anchor) throw new Error(`数据截至 ${anchor}，请缩短查询日期范围。`)
+    return { rest: text.replace(day[0], ""), start, end, relative: day[0] }
+  }
+  const relative = text.match(/上个月|上月|本月|这个月|本年|今年|去年|本季度|上季度|本季|上季|本周|上周|这周/)
   if (!span && !fixed && !relative && !slice) return { rest: text }
   if (!anchor) throw new Error("此指标的来源表没有可用的日期列。")
   const [year, month] = anchor.split("-").map(Number)
   if (slice) {
-    const y = slice[1] ? year - (slice[1] === "去年" ? 1 : 0) : Number(priorDate?.slice(0, 4) ?? year)
+    const scope = calendarYear(slice)
     const quarter = slice[2] ?? slice[3]
     const first = quarter ? numeral(quarter) * 3 - 2 : numeral(slice[4])
     const last = quarter ? first + 2 : slice[5] ? numeral(slice[5]) : first
     if (first < 1 || last > 12 || last < first) throw new Error("请指定有效的月份区间。")
-    const start = iso(y, first, 1)
-    const end = iso(y, last + 1, 0)
+    const start = iso(scope.year, first, 1)
+    const end = iso(scope.year, last + 1, 0)
     return {
       rest: text.replace(slice[0], ""),
       start,
       end: start <= anchor && anchor < end ? anchor : end,
-      relative: slice[1] || !priorDate ? slice[0] : undefined,
+      relative: scope.relative,
     }
   }
   if (span) {
@@ -867,22 +998,16 @@ function period(
     return { rest: text.replace(span[0], ""), start, end: anchor, relative: span[0] }
   }
   if (fixed) {
-    const y = Number(fixed[1] ?? fixed[4])
-    const m = Number(fixed[2] ?? fixed[5] ?? 1)
-    const d = Number(fixed[3] ?? 1)
-    const start = iso(y, m, d)
-    if (start !== [y, String(m).padStart(2, "0"), String(d).padStart(2, "0")].join("-"))
-      throw new Error("指定的日期不存在。")
-    const end = fixed[3] ? start : fixed[2] || fixed[5] ? iso(y, m + 1, 0) : iso(y, 12, 31)
+    const y = Number(fixed[1] ?? fixed[3])
+    const m = Number(fixed[2] ?? fixed[4] ?? 1)
+    if (m < 1 || m > 12 || y < 1000) throw new Error("指定的日期不存在。")
+    const start = iso(y, m, 1)
+    const end = fixed[2] || fixed[4] ? iso(y, m + 1, 0) : iso(y, 12, 31)
     return { rest: text.replace(fixed[0], ""), start, end: start <= anchor && anchor < end ? anchor : end }
   }
   const key = relative?.[0] ?? ""
   const rest = text.replace(key, "")
-  const prior = /昨|上|去/.test(key)
-  if (/天|日/.test(key)) {
-    const day = shift(anchor, 0, prior ? -1 : 0)
-    return { rest, start: day, end: day, relative: key }
-  }
+  const prior = /上|去/.test(key)
   if (key.endsWith("周")) {
     const start = shift(anchor, 0, -((new Date(anchor).getUTCDay() + 6) % 7) - (prior ? 7 : 0))
     return { rest, start, end: prior ? shift(start, 0, 6) : anchor, relative: key }
@@ -945,6 +1070,21 @@ export function refreshPlan(model: Model, plan: Plan): Plan {
 
 export function execute(data: Model, input: Plan): Answer {
   const model = analysisCatalog(data)
+  if (input.pivot) {
+    if (!input.group && !input.grain) throw new Error("交叉分析需要行维度和列维度。")
+    if (input.pivot === input.group) throw new Error("行和列需要选择不同的维度。")
+    if (
+      input.limit ||
+      input.order ||
+      input.rankBy ||
+      input.direction ||
+      input.drivers ||
+      input.contribution ||
+      input.measures
+    )
+      throw new Error("交叉分析请只选一个指标，取消排名、贡献或量价分解。")
+    return executeScalar(model, input)
+  }
   if (input.direction && !input.rankBy) throw new Error("请明确指定增减额或增长率排名。")
   if (
     input.drivers ||
@@ -1012,6 +1152,9 @@ export function executeScalar(model: Model, input: Plan, capture = false): Answe
     return { column: column(source.id, field.id), field }
   }
   const group = plan.group ? resolve(plan.group) : undefined
+  const pivot = plan.pivot ? resolve(plan.pivot) : undefined
+  if (pivot && (pivot.field.type !== "text" || (group && group.field.type !== "text")))
+    throw new Error("请选择分类字段作为交叉维度。")
   const filters = plan.filters.map((f) => ({ ...resolve(f.field), value: f.value }))
   const date = calendar && column(table.id, calendar.field.id)
   const bucket =
@@ -1033,6 +1176,16 @@ export function executeScalar(model: Model, input: Plan, capture = false): Answe
     scale > 1
       ? `${agg}(CAST(ROUND(measure * ${scale}) AS INTEGER)) / ${scale}.0`
       : `${agg}(${metric.agg === "distinct" ? "DISTINCT " : ""}measure)`
+  const margin = pivot && metric.id === "_margin" ? ratioDefinition(model) : undefined
+  if (
+    pivot &&
+    plan.ratio &&
+    (!margin || plan.ratio.numerator !== margin.numerator || plan.ratio.denominator !== margin.denominator)
+  )
+    throw new Error("毛利率定义已更改，请重新选择指标。")
+  const profit = margin && model.metrics.find((m) => m.id === margin.numerator)
+  if (pivot && metric.id === "_margin" && (!profit || profit.table !== table.id))
+    throw new Error("毛利率缺少可用的分子或分母。")
   const joins = [...dependencies].map(
     (r) => `LEFT JOIN ${quote(r.to)} ON ${column(r.from, r.field)} = ${column(r.to, r.key)}`,
   )
@@ -1041,6 +1194,8 @@ export function executeScalar(model: Model, input: Plan, capture = false): Answe
   if (plan.grain) conditions.push(`${date} IS NOT NULL`)
   const base = [
     `WITH records AS (SELECT ${target} AS measure, ${bucket ?? "NULL"} AS category, ${date ?? "NULL"} AS day`,
+    ...(pivot ? [`, ${pivot.column} AS series`] : []),
+    ...(profit ? [`, ${column(table.id, profit.field)} AS profit`] : []),
     `FROM ${quote(table.id)}`,
     ...joins,
     ...(conditions.length ? [`WHERE ${conditions.join(" AND ")}`] : []),
@@ -1062,12 +1217,32 @@ export function executeScalar(model: Model, input: Plan, capture = false): Answe
       `SELECT * FROM (SELECT '${which}' AS period, 0 AS overall, category AS label, ${aggregate} AS value, COUNT(*) AS n FROM records${where} GROUP BY category HAVING value IS NOT NULL${limit})`,
     ]
   }
-  const sql = `${base}\n${[...select("current", range), ...(prior ? select("previous", prior) : [])].join("\nUNION ALL\n")}`
   const db = new Database(":memory:", { strict: true })
   try {
     load(db, table)
     const joined = new Set([...dependencies].map((r) => r.to))
     for (const t of model.tables.filter((t) => joined.has(t.id))) load(db, t)
+    if (pivot) {
+      const ratioScale =
+        profit && precision(table.rows.flatMap((row) => [Number(row[profit.field]), Number(row[metric.field])]))
+      return executePivot({
+        db,
+        base,
+        plan,
+        metric,
+        params,
+        warning,
+        range,
+        prior,
+        row: plan.grain ? groupName[plan.grain] : (group?.field.label ?? ""),
+        column: pivot.field.label,
+        aggregate: ratioScale
+          ? `100.0 * SUM(CAST(ROUND(profit * ${ratioScale}) AS INTEGER)) / NULLIF(SUM(CAST(ROUND(measure * ${ratioScale}) AS INTEGER)), 0)`
+          : aggregate,
+        priorKey: (key) => (prior && plan.grain ? priorLabel(String(key), plan.grain, prior) : key),
+      })
+    }
+    const sql = `${base}\n${[...select("current", range), ...(prior ? select("previous", prior) : [])].join("\nUNION ALL\n")}`
     const results = db
       .query<{ period: string; overall: number; label: Cell; value: number | null; n: number }, Cell[]>(sql)
       .all(...params)

@@ -45,6 +45,14 @@ for (const provider of enabled) {
   assert(answer.cuts?.every((c) => Math.abs(c.items.reduce((s, r) => s + r.delta, 0) - 1060349.6) < 0.01))
   assert(answer.narrative?.markdown.includes("[F"))
   assert.equal(answer.narrative?.provider, provider)
-  console.log(provider, "passed · query plan, conversation, deep analysis, evidence and 3 reconciled cuts")
+  const checks = answer.narrative?.findings?.filter((item) => item.action)
+  assert(checks?.length, "模型未生成可核查的分析建议")
+  assert(checks.every((f) => answer.narrative?.evidence?.[f.fact - 1]))
+  console.log(
+    provider,
+    "passed · query plan, conversation, deep analysis, evidence and 3 reconciled cuts",
+    checks.length,
+    "verified references",
+  )
 }
 assert.equal((await run<{ calls: number }>("model-usage")).calls, enabled.length * 4)

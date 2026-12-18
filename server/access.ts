@@ -231,6 +231,7 @@ export function scopePlan(plan: Plan, grants: Grants): Plan {
   if (
     ids.some((id) => !grants.model.metrics.some((m) => m.id === id)) ||
     (plan.group && !fields.has(plan.group)) ||
+    (plan.pivot && !fields.has(plan.pivot)) ||
     plan.filters.some((f) => !fields.has(f.field))
   )
     deny()
