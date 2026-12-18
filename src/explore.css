@@ -1,0 +1,105 @@
+.explore-actions button {
+  color: #2452d7;
+  font-size: 13px;
+  font-weight: 500;
+}
+.measure-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.measure-strip button {
+  align-items: flex-start;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+  padding: 12px 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: #5a6b85;
+  font-size: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.measure-strip strong {
+  font-size: 21px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.measure-strip button[aria-pressed="true"] {
+  background: #f1f5ff;
+  border-color: #a6beff;
+  color: #2952d9;
+}
+.measure-strip button[aria-pressed="true"] strong {
+  color: #254cce;
+}
+.measure-strip button:hover {
+  border-color: #87a7fa;
+}
+.measure-strip small {
+  font-size: 12px;
+}
+.plot button.point-hit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 1px;
+  touch-action: pan-y;
+}
+.plot button.point-hit:focus-visible {
+  outline-offset: -2px;
+}
+.explore {
+  margin: 9px 0 0;
+  padding: 10px 15px 13px;
+  border-radius: 10px;
+  background: #f4f7fc;
+}
+.explore b {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.explore-actions {
+  display: flex;
+  gap: 8px 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.explore-actions svg {
+  width: 13px;
+  height: 13px;
+}
+.legend .point-hint {
+  font-size: 11px;
+  color: #77869e;
+}
+@media (max-width: 760px) {
+  .measure-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .measure-strip button {
+    padding: 9px 11px;
+    font-size: 12px;
+  }
+  .measure-strip strong {
+    font-size: 17px;
+  }
+  .measure-strip small {
+    font-size: 11px;
+  }
+  .legend .point-hint {
+    display: none;
+  }
+}
+
+.chart-view:has(.measure-strip) .plot {
+  height: clamp(180px, 22vh, 256px);
+}
+@media (max-width: 760px) {
+  .chart-view:has(.measure-strip) .plot {
+    height: 156px;
+  }
+}

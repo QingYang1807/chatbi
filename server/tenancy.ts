@@ -1,12 +1,14 @@
 import type { Database } from "bun:sqlite"
 import { z } from "zod"
 import type { AuditEvent, Member, Role, Session, Space } from "../shared/session"
+import { setAccess } from "./access"
 
 export type Actor = {
   userId: string
   spaceId: string
   role: Role
   guest: boolean
+  revision?: string
 }
 
 const sessionSeconds = 30 * 24 * 60 * 60
@@ -62,6 +64,21 @@ export function tenancy(db: Database) {
       at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS space_events ON auth_events(space_id,id);
+    CREATE TABLE IF NOT EXISTS auth_access (
+      user_id TEXT NOT NULL REFERENCES auth_users(id),
+      space_id TEXT NOT NULL REFERENCES spaces(id),
+      revision TEXT NOT NULL,
+      policy TEXT,
+      PRIMARY KEY(user_id,space_id)
+    );
+    CREATE TABLE IF NOT EXISTS auth_invite_access (
+      hash TEXT PRIMARY KEY REFERENCES auth_invites(hash) ON DELETE CASCADE,
+      policy TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS auth_recovery (
+      user_id TEXT PRIMARY KEY REFERENCES auth_users(id),
+      hash TEXT NOT NULL UNIQUE
+    );
   `)
 
   function audit(actor: Actor, action: string, detail = "") {
@@ -76,13 +93,25 @@ export function tenancy(db: Database) {
 
   function lookup(hash: string) {
     const row = db
-      .query<{ userId: string; spaceId: string; email: string | null; role: Role }, [string, number]>(`
-      SELECT s.user_id AS userId, s.space_id AS spaceId, u.email, m.role
+      .query<
+        { userId: string; spaceId: string; email: string | null; role: Role; revision: string },
+        [string, number]
+      >(`
+      SELECT s.user_id AS userId, s.space_id AS spaceId, u.email,
+        CASE WHEN a.policy IS NULL THEN m.role ELSE 'viewer' END AS role, coalesce(a.revision,'0') AS revision
       FROM auth_sessions s JOIN auth_members m USING(user_id,space_id)
+      LEFT JOIN auth_access a USING(user_id,space_id)
       JOIN auth_users u ON u.id = s.user_id
       WHERE s.hash = ? AND s.expires_at > ?`)
       .get(hash, Date.now())
-    if (row) return { userId: row.userId, spaceId: row.spaceId, role: row.role, guest: row.email === null }
+    if (row)
+      return {
+        userId: row.userId,
+        spaceId: row.spaceId,
+        role: row.role,
+        guest: row.email === null,
+        revision: row.revision,
+      }
   }
 
   function requireAccess(req: Request, mode: "read" | "write" | "owner" = "read"): Actor {
@@ -90,6 +119,8 @@ export function tenancy(db: Database) {
     if (!actor) fail(401, "会话已过期，请刷新页面")
     const expected = req.headers.get("X-ChatBI-Space")
     if (expected && expected !== actor.spaceId) fail(409, "当前空间已变更，请刷新页面")
+    const revision = req.headers.get("X-ChatBI-Revision")
+    if (revision && revision !== actor.revision) fail(409, "数据权限已变更，请刷新页面")
     if (mode === "write" && actor.role === "viewer") fail(403, "当前空间只有查看权限")
     if (mode === "owner" && actor.role !== "owner") fail(403, "仅空间所有者可执行此操作")
     return actor
@@ -103,9 +134,13 @@ export function tenancy(db: Database) {
       .get(userId)
     const spaces = db
       .query<Space, [string]>(`
-      SELECT s.id, s.name, s.kind, m.role FROM spaces s JOIN auth_members m ON m.space_id = s.id
+      SELECT s.id, s.name, s.kind, CASE WHEN a.policy IS NULL THEN m.role ELSE 'viewer' END AS role,
+        coalesce(a.revision,'0') revision, a.policy IS NOT NULL AS restricted
+      FROM spaces s JOIN auth_members m ON m.space_id = s.id
+      LEFT JOIN auth_access a ON a.user_id=m.user_id AND a.space_id=m.space_id
       WHERE m.user_id = ? ORDER BY s.kind, s.rowid`)
       .all(userId)
+      .map((item) => ({ ...item, restricted: Boolean(item.restricted) }))
     const space = spaces.find((s) => (spaceId ? s.id === spaceId : s.kind === "personal"))
     if (!user || !space) fail(403, "无权访问该空间")
     return { user: { ...user, guest: user.email === null }, space, spaces }
@@ -197,7 +232,9 @@ export function tenancy(db: Database) {
     return json({
       members: db
         .query<Member, [string]>(`
-      SELECT u.id,u.name,m.role FROM auth_members m JOIN auth_users u ON m.user_id = u.id
+      SELECT u.id,u.name,CASE WHEN a.policy IS NULL THEN m.role ELSE 'viewer' END AS role
+      FROM auth_members m JOIN auth_users u ON m.user_id = u.id
+      LEFT JOIN auth_access a USING(user_id,space_id)
       WHERE m.space_id = ? ORDER BY m.rowid`)
         .all(actor.spaceId),
     })
@@ -228,11 +265,15 @@ export function tenancy(db: Database) {
     }
     if (path === "/api/spaces/join") {
       if (typeof data.code !== "string") fail(400, "请填写邀请码")
+      const hash = Bun.SHA256.hash(data.code.trim(), "hex")
+      const policy = db
+        .query<{ policy: string }, [string]>("SELECT policy FROM auth_invite_access WHERE hash=?")
+        .get(hash)
       const invite = db
         .query<{ space_id: string; role: Role }, [string, number]>(`
         DELETE FROM auth_invites WHERE hash = ? AND expires_at > ? RETURNING space_id,role
       `)
-        .get(Bun.SHA256.hash(data.code.trim(), "hex"), Date.now())
+        .get(hash, Date.now())
       if (!invite) fail(400, "邀请码已使用、过期或无效")
       const added = db.run("INSERT OR IGNORE INTO auth_members(user_id,space_id,role) VALUES(?,?,?)", [
         actor.userId,
@@ -240,10 +281,20 @@ export function tenancy(db: Database) {
         invite.role,
       ])
       if (!added.changes) fail(409, "你已加入该空间")
+      if (policy) setAccess(db, actor.userId, invite.space_id, policy.policy)
       return switchSpace(req, actor, invite.space_id, "加入团队空间")
     }
     if (actor.role !== "owner" || session(actor.userId, actor.spaceId).space.kind !== "team")
       fail(403, "仅团队空间所有者可管理成员")
+    if (path === "/api/spaces/revoke") {
+      if (
+        typeof data.id !== "string" ||
+        !db.run("DELETE FROM auth_invites WHERE hash=? AND space_id=?", [data.id, actor.spaceId]).changes
+      )
+        fail(404, "邀请已失效")
+      audit(actor, "撤回邀请")
+      return json({ ok: true })
+    }
     if (path === "/api/spaces/invite") {
       if (data.role !== "editor" && data.role !== "viewer") fail(400, "请选择编辑或查看权限")
       const code = crypto.randomUUID()
@@ -273,6 +324,12 @@ export function tenancy(db: Database) {
       `)
         .get(data.id, actor.spaceId)
       if (!removed) fail(403, "无权访问该空间")
+      const old = db
+        .query<{ policy: string | null }, [string, string]>(
+          "SELECT policy FROM auth_access WHERE user_id=? AND space_id=?",
+        )
+        .get(data.id, actor.spaceId)
+      setAccess(db, data.id, actor.spaceId, old?.policy ?? null)
       audit(actor, "移除成员", removed.name)
       return members(actor)
     }
@@ -288,6 +345,15 @@ export function tenancy(db: Database) {
       return db.transaction(() => rotate(req))()
     }
     if (req.method === "GET" && path === "/api/spaces/members") return members(requireAccess(req))
+    if (req.method === "GET" && path === "/api/spaces/invites") {
+      const actor = requireAccess(req, "owner")
+      return json({
+        invites: db
+          .query(`SELECT i.hash AS id,i.role,i.expires_at AS expiresAt,a.policy IS NOT NULL AS restricted
+        FROM auth_invites i LEFT JOIN auth_invite_access a USING(hash) WHERE i.space_id=? AND expires_at>? ORDER BY i.expires_at DESC`)
+          .all(actor.spaceId, Date.now()),
+      })
+    }
     if (req.method === "GET" && path === "/api/spaces/audit") {
       const actor = requireAccess(req, "owner")
       return json({
@@ -300,6 +366,55 @@ export function tenancy(db: Database) {
     }
     if (req.method !== "POST") fail(405, "该接口仅支持 POST")
     const data = await readBody(req)
+    if (path === "/api/auth/recovery-key") {
+      const actor = requireAccess(req)
+      const account = db
+        .query<{ password_hash: string }, [string]>("SELECT password_hash FROM auth_users WHERE id=?")
+        .get(actor.userId)
+      if (
+        actor.guest ||
+        !account ||
+        typeof data.password !== "string" ||
+        !(await Bun.password.verify(data.password, account.password_hash))
+      )
+        fail(403, "请核对当前密码")
+      requireAccess(req)
+      const code = crypto.randomUUID()
+      db.run("INSERT OR REPLACE INTO auth_recovery(user_id,hash) VALUES(?,?)", [
+        actor.userId,
+        Bun.SHA256.hash(code, "hex"),
+      ])
+      audit({ ...actor, spaceId: session(actor.userId).space.id }, "更新账号恢复码")
+      return json({ code })
+    }
+    if (path === "/api/auth/recover") {
+      if (!requireAccess(req).guest) fail(409, "请先退出当前账号")
+      const input = credentials.extend({ code: z.string().trim().min(1) }).safeParse(data)
+      if (!input.success) fail(400, "请核对邮箱、恢复码和新密码格式")
+      const key = Bun.SHA256.hash(input.data.code, "hex")
+      const account = db
+        .query<{ id: string }, [string, string]>(
+          "SELECT u.id FROM auth_users u JOIN auth_recovery r ON u.id=r.user_id WHERE u.email=? AND r.hash=?",
+        )
+        .get(input.data.email, key)
+      if (!account) fail(400, "账号或恢复码无效")
+      const hash = await Bun.password.hash(input.data.password, {
+        algorithm: "argon2id",
+        memoryCost: 19456,
+        timeCost: 2,
+      })
+      return db.transaction(() => {
+        if (!db.run("DELETE FROM auth_recovery WHERE user_id=? AND hash=?", [account.id, key]).changes)
+          fail(400, "账号或恢复码无效")
+        db.run("UPDATE auth_users SET password_hash=?,attempts=0,attempt_until=0 WHERE id=?", [hash, account.id])
+        db.run("DELETE FROM auth_sessions WHERE user_id=?", [account.id])
+        audit(
+          { userId: account.id, spaceId: session(account.id).space.id, role: "owner", guest: false },
+          "使用恢复码重置密码",
+        )
+        return json({ ok: true })
+      })()
+    }
     if (path === "/api/auth/register" || path === "/api/auth/login")
       return authenticate(req, data, path === "/api/auth/register")
     return db.transaction(() => change(req, path, data))()

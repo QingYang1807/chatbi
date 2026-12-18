@@ -13,6 +13,8 @@ install -d -m 700 /etc/chatbi
 old=$(readlink -f "$root/current" || true)
 if [[ -f /var/lib/chatbi/chatbi.sqlite ]]; then
   runuser -u chatbi -- python3 "$release/ops/backup.py"
+  latest=$(find /var/lib/chatbi/backups -name 'chatbi-*.sqlite' -type f | sort | tail -n1)
+  runuser -u chatbi -- python3 "$release/ops/rehearse.py" "$latest" "$release/chatbi"
 fi
 site=/etc/nginx/conf.d/chatbi.qingyang.ai.conf
 backup=$(mktemp -d "$root"/config.XXXXXX)

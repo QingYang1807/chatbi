@@ -1,3 +1,4 @@
+import type { SourceInfo } from "./revisions"
 export type Cell = string | number | null
 export type Field = {
   id: string
@@ -24,6 +25,7 @@ export type Metric = {
 }
 export type Relation = { from: string; field: string; to: string; key: string }
 export type Model = {
+  source?: SourceInfo
   name: string
   tables: Table[]
   metrics: Metric[]
@@ -31,6 +33,10 @@ export type Model = {
 }
 export type Plan = {
   metric: string
+  relative?: string
+  measures?: string[]
+  ratio?: { numerator: string; denominator: string; scale: 100; label: "毛利率" }
+  contribution?: boolean
   group?: string
   grain?: "day" | "week" | "month" | "year"
   start?: string
@@ -42,6 +48,21 @@ export type Plan = {
 }
 export type Answer = {
   plan: Plan
+  priorRows?: { label: string; value: number }[]
+  usage?: { model: string; elapsedMs: number; tokens: number; retries: number; cost: number; costSource: string }
+  measures?: {
+    metric: Metric
+    total: number
+    previous?: number
+    values: { label: string; value: number | null; previous?: number }[]
+  }[]
+  contribution?: {
+    rows: { label: string; current: number | null; previous: number | null; delta: number; other?: boolean }[]
+    delta: number
+    growth?: number
+    notice: string
+    difference: number
+  }
   source: "semantic" | "llm"
   rewrite?: string
   warning?: string

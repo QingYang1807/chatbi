@@ -22,10 +22,12 @@ export function Plot({
   answer,
   style,
   small = false,
+  choose,
 }: {
   answer: Answer
   style: "line" | "bar"
   small?: boolean
+  choose?: (label: string) => void
 }) {
   const root = useRef<HTMLDivElement>(null)
   const uid = useId()
@@ -203,6 +205,28 @@ export function Plot({
           </g>
         )}
       </svg>
+      {choose &&
+        n <= 60 &&
+        values.map((row, i) => {
+          const start = n === 1 ? left : Math.max(left - 10, x(i) - gap / 2)
+          const end = n === 1 ? right : Math.min(right + 10, x(i) + gap / 2)
+          return (
+            <button
+              type="button"
+              className="point-hit"
+              key={row.label}
+              aria-label={`探索${row.label}，${numeric(row.value)}${answer.metric.unit}`}
+              style={{ left: start, width: Math.max(1, end - start) }}
+              onPointerEnter={() => inspect(i)}
+              onFocus={() => inspect(i)}
+              onBlur={() => inspect(undefined)}
+              onClick={() => {
+                inspect(undefined)
+                choose(row.label)
+              }}
+            />
+          )
+        })}
       {active !== undefined && focus && (
         <div
           className="tooltip"

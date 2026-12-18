@@ -1,9 +1,25 @@
+import { proposeIntent, type Proposal } from "./model-router"
 import { Database } from "bun:sqlite"
 import { z } from "zod"
 import type { Answer, Cell, Field, Metric, Model, Plan, Relation, Table } from "../shared/model"
+import { QueryClarification, resolveIntent } from "../shared/intent"
+import { analysisCatalog, planMeasures, ratioDefinition } from "./analysis"
+import { precision } from "./reconcile"
+export { QueryClarification }
 
 export const planSchema = z.strictObject({
   metric: z.string().min(1),
+  measures: z.array(z.string()).min(1).max(6).optional(),
+  contribution: z.boolean().optional(),
+  relative: z.string().min(1).max(40).optional(),
+  ratio: z
+    .strictObject({
+      label: z.literal("毛利率"),
+      scale: z.literal(100),
+      numerator: z.string(),
+      denominator: z.string(),
+    })
+    .optional(),
   group: z.string().optional(),
   grain: z.enum(["day", "week", "month", "year"]).optional(),
   start: z.iso.date().optional(),
@@ -16,41 +32,54 @@ export const planSchema = z.strictObject({
   compare: z.enum(["previous", "year"]).optional(),
 })
 
-export async function ask(model: Model, question: string, previous?: Plan): Promise<Answer> {
+export async function ask(
+  data: Model,
+  question: string,
+  previous?: Plan,
+  options?: { space?: string; db?: Database; mode?: "rules" | "model" | "hybrid" },
+): Promise<Answer> {
+  const model = analysisCatalog(data)
   if (!question.trim() || question.length > 500) throw new Error("请用 1 至 500 个字符描述问题。")
-  try {
-    return answer(model, question, parse(model, question, previous))
-  } catch (error) {
-    // Only send unresolved wording to the optional model. Empty results, invalid
-    // dates and ambiguous comparisons must never be silently reinterpreted.
-    if (!(error instanceof Wording)) throw error
-    if (/预测|未来|原因|为何|为什么|归因|预计|明年|下个月|下周|forecast|predict|why/i.test(question))
-      throw new Error("目前可汇总和比较已有数据，暂不支持预测或因果归因。")
-    if (!process.env.CHATBI_MODEL_URL || !process.env.CHATBI_MODEL) throw error
-    if (/不含|不要|除外|除去|剔除|排除|高于|低于|超过|大于|小于|不少于|增长率最高|中位|[<>]/i.test(question))
-      throw error
-    const text = await rewrite(model, question, process.env.CHATBI_MODEL_URL, process.env.CHATBI_MODEL)
-    if (!text) throw error
-    const plan = parse(model, text, previous)
-    // An LLM may turn “去年” into “近12个月”, or drop “华东”. Check its
-    // interpretation against the constraints parsed from the original wording.
-    const original = parse(model, question, previous, plan.metric)
-    if (
-      original.metric !== plan.metric ||
-      original.start !== plan.start ||
-      original.end !== plan.end ||
-      original.compare !== plan.compare ||
-      original.group !== plan.group ||
-      original.grain !== plan.grain ||
-      original.limit !== plan.limit ||
-      original.order !== plan.order ||
-      original.filters.length !== plan.filters.length ||
-      original.filters.some((f) => !plan.filters.some((v) => v.field === f.field && v.value === f.value))
-    ) {
-      throw new Error("改写改变了查询条件，请明确指定时间、筛选条件和指标。")
+  if (options?.mode !== "model") {
+    try {
+      return answer(model, question, parse(model, question, previous))
+    } catch (error) {
+      if (!(error instanceof Wording)) throw error
+      if (/预测|未来|原因|为何|为什么|归因|预计|明年|下个月|下周|forecast|predict|why/i.test(question))
+        throw new Error("目前可汇总和比较已有数据，暂不支持预测或因果归因。")
+      if (options?.mode === "rules" || !process.env.CHATBI_MODEL_URL || !process.env.CHATBI_MODEL) throw error
+      if (/不含|不要|除外|除去|剔除|排除|高于|低于|超过|大于|小于|不少于|增长率最高|中位|[<>]/i.test(question))
+        throw error
     }
-    return { ...answer(model, question, plan), source: "llm", rewrite: text }
   }
+  const result = await proposeIntent(question, model, previous, options?.space, options?.db)
+  const plan = validateProposal(model, question, result.proposal, previous)
+  return { ...answer(model, question, plan), source: "llm", rewrite: result.proposal.wording, usage: result.usage }
+}
+
+export function validateProposal(model: Model, question: string, proposal: Proposal, previous?: Plan) {
+  const plan = parse(model, proposal.wording, previous)
+  const target = model.metrics.find((m) => m.label === proposal.metric)
+  const original = parse(model, question, previous, plan.metric)
+  if (
+    !target ||
+    target.id !== plan.metric ||
+    original.metric !== plan.metric ||
+    original.start !== plan.start ||
+    original.end !== plan.end ||
+    original.compare !== plan.compare ||
+    original.group !== plan.group ||
+    original.grain !== plan.grain ||
+    original.limit !== plan.limit ||
+    original.order !== plan.order ||
+    original.contribution !== plan.contribution ||
+    JSON.stringify(original.measures) !== JSON.stringify(plan.measures) ||
+    original.filters.length !== plan.filters.length ||
+    original.filters.some((f) => !plan.filters.some((v) => v.field === f.field && v.value === f.value))
+  ) {
+    throw new Error("改写改变了查询条件，请明确指定时间、筛选条件和指标。")
+  }
+  return original
 }
 
 class Wording extends Error {}
@@ -79,6 +108,46 @@ function names(item: Field | Metric) {
   return [item.label, ...(item.aliases ?? []), item.id].map(compact).filter(Boolean)
 }
 
+// Preserve explicitly registered wording. The conversational forms below only
+// apply when the corresponding measurement is actually available.
+function spoken(text: string, model: Model) {
+  const known = new Set(model.metrics.flatMap(names))
+  const typo = text.match(/销售[饿恶]|销受额|消售额|毛利闰|订丹量/)
+  if (typo && !known.has(typo[0])) {
+    const label = typo[0].startsWith("毛") ? "毛利润" : typo[0].startsWith("订") ? "订单量" : "销售额"
+    if (known.has(label)) throw new QueryClarification("是否使用这个指标？", [text.replace(typo[0], label)])
+  }
+  const terms: Record<string, string> = {
+    卖了多少钱: "销售额",
+    卖了多少元: "销售额",
+    卖出多少钱: "销售额",
+    成交多少钱: "销售额",
+    赚了多少毛利: "毛利润",
+    毛利: "毛利润",
+    单子: "订单量",
+    订单笔数: "订单量",
+    最赚钱: "毛利润最高",
+    最挣钱: "毛利润最高",
+  }
+  const profit = model.metrics.filter((m) => /利润|毛利|净利/.test(m.label) && !m.label.endsWith("率"))
+  const unambiguous = text.replace(
+    /赚了多少毛利|卖了多少钱|卖了多少元|卖出多少钱|成交多少钱|毛利(?!润|率)|单子|订单笔数|最赚钱|最挣钱/g,
+    (word) => {
+      if ([...known].some((t) => t.includes(word) && text.includes(t))) return word
+      const label = terms[word]
+      if (label === "毛利润最高" && profit.length > 1)
+        throw new QueryClarification(
+          "请指定利润口径。",
+          profit.map((m) => text.replace(word, `${m.label}最高`)),
+        )
+      return known.has(label.replace("最高", "")) ? label : word
+    },
+  )
+  return unambiguous
+    .replace(/^(能不能|能否|能|可以)?(请你|帮我|给我)?(盘一盘|盘点一下|算一算|算算)/, "")
+    .replace(/到底/g, "")
+}
+
 function mentions<T>(text: string, terms: { token: string; item: T }[]) {
   // Consume longer aliases first, e.g. 销售量 before 销售, so overlapping
   // names cannot inadvertently select different registered metrics.
@@ -99,17 +168,88 @@ function mentions<T>(text: string, terms: { token: string; item: T }[]) {
 }
 
 function parse(model: Model, question: string, previous?: Plan, suggestion?: string): Plan {
-  const text = compact(question)
+  const original = spoken(compact(question), model).replace(/(\d{4}年\d{1,2})([至到])(\d{1,2}月)/, "$1月$2$3")
+  if (/^(生意|业务|经营|业绩)(怎么样|如何|情况)?$/.test(original))
+    throw new QueryClarification(
+      "你想了解哪个指标？",
+      model.metrics.slice(0, 4).map((m) => m.label),
+    )
+  const clear = original.match(/^(?:取消|去掉|移除|清除)(.+?)(?:的?限制|的?筛选|条件)?$/)
+  if (previous && /^(从头开始|重置|重新开始)$/.test(original)) return { metric: previous.metric, filters: [] }
+  if (previous && clear && ["所有", "全部", "筛选"].includes(clear[1])) return { ...previous, filters: [] }
+  if (previous && clear && !["所有", "全部", "筛选"].includes(clear[1])) {
+    const target = clear[1]
+    if (/^(时间|日期|时间范围)$/.test(target))
+      return { ...previous, start: undefined, end: undefined, relative: undefined }
+    if (/^(同比|环比|对比)$/.test(target)) return { ...previous, compare: undefined, contribution: undefined }
+    if (/^(分组|拆分)$/.test(target))
+      return {
+        ...previous,
+        group: undefined,
+        grain: undefined,
+        contribution: undefined,
+        order: undefined,
+        limit: undefined,
+      }
+    if (/^(排名|排序)$/.test(target)) return { ...previous, order: undefined, limit: undefined }
+    const found = previous.filters.filter(
+      (f) =>
+        String(f.value) === target ||
+        model.tables.some((t) =>
+          t.fields.some((field) => `${t.id}.${field.id}` === f.field && names(field).includes(target)),
+        ),
+    )
+    if (found.length !== 1)
+      throw new QueryClarification(
+        "请选择要取消的筛选条件。",
+        previous.filters.map((f) => `去掉${String(f.value)}`),
+      )
+    const result = resolveIntent(previous, { type: "removeFilter", field: found[0].field }, model)
+    if (result.kind !== "ready") throw new Error(result.message)
+    return result.plan
+  }
+  const contribution = /贡献|增量|为什么|为何|归因/.test(original)
+  const fresh = /从头|重置|重新查询|重新开始/.test(original)
+  const text = original.replace(
+    /从头|重置|重新查询|重新开始|全量|同一范围|同期(?!比)|按原条件|贡献度?|增量|为什么|为何|归因|下降|降低|下滑|提高/g,
+    (t) => (t === "同期" && /去年同期|上年同期/.test(original) ? "同期" : ""),
+  )
+  if (/下降|降低|下滑|提高/.test(original) && !contribution) throw new Error("请先指定比较基准，例如同比或环比。")
   const found = mentions(
     text,
     model.metrics.flatMap((item) => names(item).map((token) => ({ token, item }))),
   )
-  if (found.items.length > 1) throw new Error("请一次选择一个指标，其他指标可以在下一句追问。")
+  if (found.items.length > 1 && !/、|及|同时|分别|毛利率|和/.test(question))
+    throw new QueryClarification(
+      "请选择一个指标，或用顿号并列多个指标。",
+      found.items.map((m) => m.label),
+    )
+  const ordered = found.items.sort(
+    (a, b) =>
+      Math.min(
+        ...names(a)
+          .filter((n) => text.includes(n))
+          .map((n) => text.indexOf(n)),
+      ) -
+      Math.min(
+        ...names(b)
+          .filter((n) => text.includes(n))
+          .map((n) => text.indexOf(n)),
+      ),
+  )
   const context =
-    (!found.items.length && !suggestion) || /呢|再看|改为|换成|换为|也看|同样|继续/.test(text)
+    !fresh &&
+    (!found.items.length || /呢|再看|改成|改为|换成|换为|也看|同样|继续|同期|同一范围|按原条件/.test(original))
       ? previous
       : undefined
-  const metric = found.items[0] ?? model.metrics.find((m) => m.id === (suggestion ?? context?.metric))
+  const metric = ordered[0] ?? model.metrics.find((m) => m.id === (suggestion ?? context?.metric))
+  if (contribution && metric && !["sum", "count"].includes(metric.agg)) {
+    const choices = model.metrics.filter((m) => ["sum", "count"].includes(m.agg)).slice(0, 4)
+    throw new QueryClarification(
+      "该指标不能按组加总，请选择拆解口径。",
+      choices.map((m) => `按原条件${m.label}同比贡献`),
+    )
+  }
   if (!metric)
     throw new Wording(
       `请指定已定义的指标，如${model.metrics
@@ -124,7 +264,7 @@ function parse(model: Model, question: string, previous?: Plan, suggestion?: str
   const prior = /环比|上一?期|mom/.test(found.rest)
   if (year && prior) throw new Error("请分别查询同比和环比。")
   const compare = year ? "year" : prior ? "previous" : undefined
-  const rest = found.rest.replace(/同比|去年同期|上年同期|yoy|环比|上一?期|mom/g, "")
+  const rest = found.rest.replace(/同比|去年同期比?|上年同期比?|yoy|环比|上一?期|mom/g, "")
   const range = period(rest, calendar?.end)
   const top = range.rest.match(/(前|后|倒数|top|bottom|最[高低多少大小好差]的?)([\d零一二两三四五六七八九十]+)个?/)
   const least = /(最低|最少|最小|最差|升序|从低到高|从小到大|倒数|bottom)/.test(range.rest) || top?.[1] === "后"
@@ -158,6 +298,11 @@ function parse(model: Model, question: string, previous?: Plan, suggestion?: str
   if (dimensions.group && trend) throw new Error("请分别查询时间趋势和分类明细，每次使用一个分组。")
   const group =
     dimensions.group ??
+    (contribution && !context?.group
+      ? model.tables
+          .flatMap((t) => t.fields.map((f) => ({ id: `${t.id}.${f.id}`, label: f.label })))
+          .find((f) => f.label === "品类" || f.label === "渠道")?.id
+      : undefined) ??
     (trend || summary || filters.some((f) => f.field === context?.group) ? undefined : context?.group)
   const start = range.start ?? context?.start
   const end = range.end ?? context?.end
@@ -174,6 +319,8 @@ function parse(model: Model, question: string, previous?: Plan, suggestion?: str
     throw new Error("占比需要可加总的指标和一个分组维度。")
   }
   const unknown = stripped
+    .replace(/^分(?=\s)/, dimensions.group ? "" : "分")
+    .replace(/改成|及|同时/g, "")
     .replace(
       /从高到低|从低到高|从大到小|从小到大|最好|最差|每个月|按月份|哪一天|哪天|哪个月|哪[周月年]|这个数据集|数据集|数据|统计图|total|sum|trends/g,
       "",
@@ -203,6 +350,7 @@ function parse(model: Model, question: string, previous?: Plan, suggestion?: str
     !range.start &&
     !rank &&
     !compare &&
+    !contribution &&
     !reset &&
     !summary
   ) {
@@ -210,12 +358,20 @@ function parse(model: Model, question: string, previous?: Plan, suggestion?: str
   }
   return {
     metric: metric.id,
+    measures: ordered.length > 1 ? ordered.map((m) => m.id) : ordered.length ? undefined : context?.measures,
+    ratio: metric.id === "_margin" ? ratioDefinition(model) : undefined,
+    contribution: contribution || undefined,
+    relative: range.start
+      ? rest.match(
+          /(?:最近|过去|近)[\d零一二两三四五六七八九十]+个?(?:天|日|周|月|年)|今天|今日|昨天|昨日|上个月|上月|本月|这个月|本年|今年|去年|本季度|上季度|本季|上季|本周|上周|这周/,
+        )?.[0]
+      : context?.relative,
     filters,
     start,
     end,
     group,
     grain: granularity,
-    compare: compare ?? context?.compare,
+    compare: compare ?? context?.compare ?? (contribution ? "year" : undefined),
     limit: rank ? limit : group && group === context?.group ? context.limit : undefined,
     order: rank ? (least ? "asc" : "desc") : group && group === context?.group ? context.order : undefined,
   }
@@ -409,10 +565,35 @@ function load(db: Database, table: Table) {
 
 const groupName = { day: "日", week: "周", month: "月", year: "年" }
 
-export function execute(model: Model, input: Plan): Answer {
+export function refreshPlan(model: Model, plan: Plan): Plan {
+  if (!plan.relative) return plan
+  const metric = analysisCatalog(model).metrics.find((m) => m.id === plan.metric)
+  const table = model.tables.find((t) => t.id === metric?.table)
+  if (!table) throw new Error("指标不可用。")
+  const range = period(plan.relative, dates(table)?.end)
+  if (range.rest || !range.start || !range.end) throw new Error("相对日期无效。")
+  return { ...plan, start: range.start, end: range.end }
+}
+
+export function execute(data: Model, input: Plan): Answer {
+  const model = analysisCatalog(data)
+  if (input.measures || input.contribution || input.ratio || input.metric === "_margin")
+    return planMeasures(input, model, { metrics: model.metrics.map((m) => m.id) })
+  return executeScalar(model, input)
+}
+
+export function executeScalar(model: Model, input: Plan, capture = false): Answer {
   const metric = model.metrics.find((m) => m.id === input.metric)
   const table = model.tables.find((t) => t.id === metric?.table)
   if (!metric || !table?.fields.some((f) => f.id === metric.field)) throw new Error("查询指标已失效，请重新选择。")
+  const currency = table.fields.find((f) => /^(币种|货币|currency|currency_code)$/i.test(f.label))
+  if (
+    currency &&
+    !["count", "distinct"].includes(metric.agg) &&
+    new Set(table.rows.map((r) => r[currency.id])).size > 1 &&
+    !input.filters.some((f) => f.field === `${table.id}.${currency.id}`)
+  )
+    throw new Error("存在多币种，请先限定一个币种。")
   const calendar = dates(table)
   const plan = { ...input }
   if (plan.grain && plan.group) throw new Error("请只选择一个分组或时间粒度。")
@@ -423,6 +604,7 @@ export function execute(model: Model, input: Plan): Answer {
   if (plan.compare && !plan.start && !plan.end && calendar) {
     plan.start = `${calendar.end.slice(0, 7)}-01`
     plan.end = calendar.end
+    plan.relative = "本月"
   }
   if (
     (plan.start || plan.end) &&
@@ -456,6 +638,15 @@ export function execute(model: Model, input: Plan): Answer {
   }
   const group = plan.group ? resolve(plan.group) : undefined
   const filters = plan.filters.map((f) => ({ ...resolve(f.field), value: f.value }))
+  for (const relation of dependencies) {
+    const dimension = model.tables.find((t) => t.id === relation.to)
+    if (
+      !dimension ||
+      relation.key !== dimension.key ||
+      new Set(dimension.rows.map((row) => row[relation.key])).size !== dimension.rows.length
+    )
+      throw new Error("关联目标的主键不唯一，已停止计算以免重复计数。")
+  }
   const date = calendar && column(table.id, calendar.field.id)
   const bucket =
     plan.grain && date
@@ -468,7 +659,14 @@ export function execute(model: Model, input: Plan): Answer {
       : group?.column
   const target = column(table.id, metric.field)
   const agg = { sum: "SUM", count: "COUNT", avg: "AVG", max: "MAX", min: "MIN", distinct: "COUNT" }[metric.agg]
-  const aggregate = `${agg}(${metric.agg === "distinct" ? "DISTINCT " : ""}measure)`
+  const scale =
+    (metric.agg === "sum" || metric.agg === "avg") && metric.unit === "元"
+      ? precision(table.rows.map((row) => Number(row[metric.field])))
+      : 1
+  const aggregate =
+    scale > 1
+      ? `${agg}(CAST(ROUND(measure * ${scale}) AS INTEGER)) / ${scale}.0`
+      : `${agg}(${metric.agg === "distinct" ? "DISTINCT " : ""}measure)`
   const joins = [...dependencies].map(
     (r) => `LEFT JOIN ${quote(r.to)} ON ${column(r.from, r.field)} = ${column(r.to, r.key)}`,
   )
@@ -509,7 +707,9 @@ export function execute(model: Model, input: Plan): Answer {
       .all(...params)
     const overall = results.find((row) => row.overall && row.period === "current")
     if (!overall?.n || overall.value === null)
-      throw new Error("当前筛选范围没有可计算的数据，请调整时间或筛选条件。")
+      throw new Error(
+        `当前筛选范围没有可计算的数据。${calendar ? `数据截至 ${calendar.end}。` : ""}请调整时间或筛选条件。`,
+      )
     const baseline = results.find((row) => row.overall && row.period === "previous")
     const previous = baseline?.n ? (baseline.value ?? undefined) : undefined
     const total = overall.value
@@ -543,6 +743,9 @@ export function execute(model: Model, input: Plan): Answer {
       metric,
       dimension,
       chart,
+      priorRows: capture
+        ? [...before].map(([label, value]) => ({ label: String(label ?? "（空值）"), value: value ?? 0 }))
+        : undefined,
       rows,
       total,
       previous,
@@ -584,37 +787,4 @@ function describe(metric: Metric, plan: Plan, total: number, rows: Answer["rows"
           ? `，${comparison}持平`
           : `，${comparison}${total > previous ? "增长" : "下降"} ${Math.abs(((total - previous) / previous) * 100).toFixed(1)}%`
   return `${metric.label}为 ${amount(total)}${change}。${detail}`
-}
-
-async function rewrite(model: Model, question: string, url: string, name: string) {
-  const env = process.env.CHATBI_MODEL_KEY
-  const metadata = {
-    指标: model.metrics.map((m) => m.label),
-    维度: model.tables.flatMap((t) => t.fields.filter((f) => f.type !== "number").map((f) => f.label)),
-  }
-  const response = await fetch(`${url.replace(/\/$/, "")}/chat/completions`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...(env ? { Authorization: `Bearer ${env}` } : {}) },
-    signal: AbortSignal.timeout(15_000),
-    body: JSON.stringify({
-      model: name,
-      temperature: 0,
-      max_tokens: 200,
-      ...(url.includes(":11434/") ? { reasoning_effort: "none" } : {}),
-      messages: [
-        {
-          role: "system",
-          content:
-            "只改写问句，去掉口语，保留原义，选择一个已有指标。销售额是卖了多少钱，毛利润是赚了多少钱，订单量是几单，销量是几件。时间和筛选值必须逐字保留，禁止把今年、去年、上个月换成最近几个月。只有明确问“最”才取前1。预测、原因、缺失指标或无法表达时仅输出 NONE。问：上月赚了多少钱？答：上月毛利润。问：上周各平台卖了多少钱？答：上周按渠道销售额。问：哪个商品卖得最多？答：按商品销量前1。只输出改写后的中文问句。",
-        },
-        { role: "user", content: JSON.stringify({ ...metadata, 问题: question }) },
-      ],
-    }),
-  }).catch(() => undefined)
-  if (!response?.ok) return
-  const result = z
-    .object({ choices: z.array(z.object({ message: z.object({ content: z.string().max(500) }) })) })
-    .safeParse(await response.json().catch(() => undefined))
-  const text = result.data?.choices[0]?.message.content.trim()
-  if (text && text !== "NONE") return text
 }

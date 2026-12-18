@@ -31,6 +31,14 @@ export function Builder(p: { model: Model; plan?: Plan; submit: (title: string, 
         e.preventDefault()
         const plan: Plan = {
           metric,
+          relative: dates && start === p.plan?.start && end === p.plan?.end ? p.plan.relative : undefined,
+          ...(metric === p.plan?.metric
+            ? {
+                measures: p.plan.measures,
+                ratio: p.plan.ratio,
+                contribution: compare && dimension && !grain ? p.plan.contribution : undefined,
+              }
+            : {}),
           group: grain ? undefined : dimension || undefined,
           grain,
           filters: filters.filter((f) => f.field).map((f) => ({ field: f.field, value: f.value })),
@@ -43,7 +51,7 @@ export function Builder(p: { model: Model; plan?: Plan; submit: (title: string, 
         const title = [
           plan.start && `${plan.start} 至 ${plan.end}`,
           ...plan.filters.map((f) => f.value),
-          selected.label,
+          plan.ratio?.label ?? selected.label,
           grain
             ? `按${periods[grain]}趋势`
             : dimension && `按${groups.find((f) => f.id === dimension)?.label}拆分`,
@@ -56,6 +64,12 @@ export function Builder(p: { model: Model; plan?: Plan; submit: (title: string, 
         p.submit(title, plan)
       }}
     >
+      {p.plan?.metric === metric && (p.plan.ratio || p.plan.measures || p.plan.contribution) && (
+        <p className="hint">
+          保留当前分析 {p.plan.ratio?.label ?? (p.plan.measures ? "多指标对比" : "变动贡献")}
+          。选择其他主指标可切换到普通分析。
+        </p>
+      )}
       <div className="pair">
         <label>
           业务指标

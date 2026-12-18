@@ -7,6 +7,7 @@ import {
   Download,
   FileCode2,
   GitMerge,
+  HistoryIcon,
   KeyRound,
   Link2,
   Pencil,
@@ -19,6 +20,8 @@ import type { Dataset, Workspace } from "../shared/app"
 import type { Metric, Table } from "../shared/model"
 import { api, download } from "./client"
 import { Modal } from "./Modal"
+import type { RevisionPreview } from "../shared/revisions"
+import { RevisionHistory, ModelDiff } from "./ModelDiff"
 import "./ontology.css"
 
 type Props = {
@@ -41,6 +44,7 @@ const tabs = [
   { id: "graph", label: "实体与关系", icon: Boxes },
   { id: "metrics", label: "指标口径", icon: Sigma },
   { id: "ossie", label: "Apache Ossie", icon: FileCode2 },
+  { id: "history", label: "版本记录", icon: HistoryIcon },
 ]
 const files = [
   { id: "model", name: "语义模型", text: "实体、字段、关联和指标表达式" },
@@ -61,17 +65,19 @@ export function Ontology(props: Props) {
     <div className="ontology stack">
       <div className="spread onto-top">
         <div className="tabs">
-          {tabs.map((item) => (
-            <button
-              key={item.id}
-              aria-pressed={tab === item.id}
-              className={tab === item.id ? "active" : ""}
-              onClick={() => setTab(item.id)}
-            >
-              <item.icon size={16} />
-              {item.label}
-            </button>
-          ))}
+          {tabs
+            .filter((item) => props.writable || item.id !== "history")
+            .map((item) => (
+              <button
+                key={item.id}
+                aria-pressed={tab === item.id}
+                className={tab === item.id ? "active" : ""}
+                onClick={() => setTab(item.id)}
+              >
+                <item.icon size={16} />
+                {item.label}
+              </button>
+            ))}
         </div>
         <span className="hint">
           {model.name} · v{props.data.version}
@@ -139,12 +145,21 @@ export function Ontology(props: Props) {
           <Exchange key={`${props.data.id}-${props.data.version}`} {...props} onSaved={saved} />
         </div>
       </div>
+      {tab === "history" && props.writable && (
+        <RevisionHistory key={`${props.data.id}-${props.data.version}`} {...props} onSaved={saved} />
+      )}
       {editor !== undefined && (
         <Modal
           title={editor === "link" ? "关联维度表" : editor === "create" ? "新建指标" : "编辑指标"}
           close={() => setEditor(undefined)}
         >
-          <Editor {...props} editor={editor} onSaved={saved} />
+          <Editor
+            key={`${props.data.id}-${props.data.version}`}
+            {...props}
+            editor={editor}
+            onSaved={saved}
+            done={() => setEditor(undefined)}
+          />
         </Modal>
       )}
     </div>
@@ -274,7 +289,15 @@ function Entities({ data, writable, link }: Pick<Props, "data" | "writable"> & {
   )
 }
 
-function Editor({ data, workspace, onSaved, editor }: Props & { editor: Metric | "create" | "link" }) {
+function Editor({
+  data,
+  workspace,
+  onSaved,
+  editor,
+  notify,
+  done,
+}: Props & { editor: Metric | "create" | "link"; done: () => void }) {
+  const [preview, stage] = useState<RevisionPreview>()
   const first = data.model.tables[0]
   const metric = typeof editor === "string" ? undefined : editor
   const [tableId, setTableId] = useState(metric?.table ?? first.id)
@@ -312,8 +335,16 @@ function Editor({ data, workspace, onSaved, editor }: Props & { editor: Metric |
     const target = { id: data.id, version: data.version }
     const request =
       editor === "link"
-        ? api<Dataset>("link", { ...target, source: input.source, field: chosen.id, key: input.key })
-        : api<Dataset>("metric", {
+        ? api<RevisionPreview>("revisions/preview", {
+            ...target,
+            link: {
+              source: input.source,
+              field: chosen.id,
+              key: input.key,
+              version: sources.find((item) => item.id === input.source)?.version,
+            },
+          })
+        : api<RevisionPreview>("revisions/preview", {
             ...target,
             metric: {
               ...input,
@@ -328,168 +359,189 @@ function Editor({ data, workspace, onSaved, editor }: Props & { editor: Metric |
           })
     setBusy(true)
     await request
-      .then(onSaved)
+      .then(stage)
       .catch((reason: Error) => setError(reason.message))
       .finally(() => setBusy(false))
   }
   if (editor === "link" && !sources.length)
     return <p className="muted">请先在数据源中导入另一张表，确保关联列唯一且没有空值。</p>
   return (
-    <form
-      className="ontology-form stack"
-      onSubmit={(event) => {
-        event.preventDefault()
-        void submit(new FormData(event.currentTarget))
-      }}
-    >
-      {editor === "link" ? (
-        <>
-          <label>
-            来源字段 · {first.label}
-            <select aria-label="来源字段" value={chosen.id} onChange={(event) => setField(event.target.value)}>
-              {first.fields.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.label} · {kinds[f.type]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            维度数据源
-            <select
-              name="source"
-              required
-              defaultValue=""
-              disabled={busy}
-              onChange={(event) => void dimension(event.target.value)}
-            >
-              <option value="">选择数据源</option>
-              {sources.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name} · v{item.version}
-                </option>
-              ))}
-            </select>
-          </label>
-          {other && (
-            <label>
-              目标唯一键 · {other.label}
-              <select name="key" required key={`${other.id}-${chosen.id}`} defaultValue={other.key ?? ""}>
-                <option value="">选择同类型字段</option>
-                {keys?.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.label} · {kinds[f.type]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          {other && !keys?.length && <p className="error">找不到类型匹配的字段，请切换来源字段或数据源。</p>}
-          <p className="hint">
-            将目标表当前数据复制到本模型，后续不会自动同步。每个非空来源值都需匹配一条目标记录。
-          </p>
-        </>
-      ) : (
-        <>
-          <div className="onto-columns">
-            <label>
-              指标名称
-              <input name="label" defaultValue={metric?.label} placeholder="如 平均实收" required maxLength={80} />
-            </label>
-            <label>
-              单位
-              <input name="unit" defaultValue={metric?.unit} placeholder="如 元" maxLength={12} />
-            </label>
-          </div>
-          <label>
-            唯一标识
-            <input
-              name="id"
-              defaultValue={metric?.id}
-              readOnly={!!metric}
-              placeholder="如 avg_paid"
-              required
-              maxLength={60}
-              pattern="[a-z][a-z0-9_]*"
-              title="请以小写字母开头，使用小写字母、数字和下划线"
-            />
-          </label>
-          <label>
-            来源实体
-            <select value={table.id} onChange={(event) => setTableId(event.target.value)}>
-              {data.model.tables.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label} · {item.id}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="onto-columns">
-            <label>
-              汇总方式
-              <select value={agg} onChange={(event) => setAgg(event.target.value as Metric["agg"])}>
-                {Object.entries(aggregations).map(([value, name]) => (
-                  <option value={value} key={value}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              来源字段
-              <select required value={chosen?.id ?? ""} onChange={(event) => setField(event.target.value)}>
-                {!columns.length && <option value="">请改用计数</option>}
-                {columns.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <label>
-            别名
-            <input
-              name="aliases"
-              placeholder="用逗号分隔，最多 20 个"
-              defaultValue={metric?.aliases?.join("，")}
-            />
-          </label>
-          <label>
-            口径说明
-            <textarea
-              name="description"
-              maxLength={300}
-              rows={3}
-              defaultValue={metric?.description}
-              placeholder="说明统计范围和计算方法"
-            />
-          </label>
-        </>
+    <>
+      {preview && (
+        <ModelDiff
+          data={data}
+          preview={preview}
+          onSaved={onSaved}
+          notify={notify}
+          done={done}
+          back={() => stage(undefined)}
+        />
       )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="spread">
-        <span className="hint">新版本 v{data.version + 1} 对工作区生效</span>
-        <button
-          type="submit"
-          className="btn primary"
-          disabled={busy || !chosen || (editor === "link" && !keys?.length)}
+      <div hidden={!!preview}>
+        <form
+          className="ontology-form stack"
+          onSubmit={(event) => {
+            event.preventDefault()
+            void submit(new FormData(event.currentTarget))
+          }}
         >
-          <Check size={16} />
-          {busy ? "处理中…" : editor === "link" ? "确认关联" : "发布指标"}
-        </button>
+          {editor === "link" ? (
+            <>
+              <label>
+                来源字段 · {first.label}
+                <select aria-label="来源字段" value={chosen.id} onChange={(event) => setField(event.target.value)}>
+                  {first.fields.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label} · {kinds[f.type]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                维度数据源
+                <select
+                  name="source"
+                  required
+                  defaultValue=""
+                  disabled={busy}
+                  onChange={(event) => void dimension(event.target.value)}
+                >
+                  <option value="">选择数据源</option>
+                  {sources.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name} · v{item.version}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {other && (
+                <label>
+                  目标唯一键 · {other.label}
+                  <select name="key" required key={`${other.id}-${chosen.id}`} defaultValue={other.key ?? ""}>
+                    <option value="">选择同类型字段</option>
+                    {keys?.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.label} · {kinds[f.type]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {other && !keys?.length && <p className="error">找不到类型匹配的字段，请切换来源字段或数据源。</p>}
+              <p className="hint">
+                将目标表当前数据复制到本模型，后续不会自动同步。每个非空来源值都需匹配一条目标记录。
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="onto-columns">
+                <label>
+                  指标名称
+                  <input
+                    name="label"
+                    defaultValue={metric?.label}
+                    placeholder="如 平均实收"
+                    required
+                    maxLength={80}
+                  />
+                </label>
+                <label>
+                  单位
+                  <input name="unit" defaultValue={metric?.unit} placeholder="如 元" maxLength={12} />
+                </label>
+              </div>
+              <label>
+                唯一标识
+                <input
+                  name="id"
+                  defaultValue={metric?.id}
+                  readOnly={!!metric}
+                  placeholder="如 avg_paid"
+                  required
+                  maxLength={60}
+                  pattern="[a-z][a-z0-9_]*"
+                  title="请以小写字母开头，使用小写字母、数字和下划线"
+                />
+              </label>
+              <label>
+                来源实体
+                <select value={table.id} onChange={(event) => setTableId(event.target.value)}>
+                  {data.model.tables.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label} · {item.id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="onto-columns">
+                <label>
+                  汇总方式
+                  <select value={agg} onChange={(event) => setAgg(event.target.value as Metric["agg"])}>
+                    {Object.entries(aggregations).map(([value, name]) => (
+                      <option value={value} key={value}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  来源字段
+                  <select required value={chosen?.id ?? ""} onChange={(event) => setField(event.target.value)}>
+                    {!columns.length && <option value="">请改用计数</option>}
+                    {columns.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label>
+                别名
+                <input
+                  name="aliases"
+                  placeholder="用逗号分隔，最多 20 个"
+                  defaultValue={metric?.aliases?.join("，")}
+                />
+              </label>
+              <label>
+                口径说明
+                <textarea
+                  name="description"
+                  maxLength={300}
+                  rows={3}
+                  defaultValue={metric?.description}
+                  placeholder="说明统计范围和计算方法"
+                />
+              </label>
+            </>
+          )}
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="spread">
+            <span className="hint">新版本 v{data.version + 1} 对工作区生效</span>
+            <button
+              type="submit"
+              className="btn primary"
+              disabled={busy || !chosen || (editor === "link" && !keys?.length)}
+            >
+              <Check size={16} />
+              {busy ? "处理中…" : editor === "link" ? "预览关联" : "预览指标"}
+            </button>
+          </div>
+        </form>
       </div>
-    </form>
+    </>
   )
 }
 
 function Exchange({ data, writable, onSaved, notify }: Props) {
   const [text, setText] = useState("")
-  const [checked, setChecked] = useState<Dataset>()
+  const [checked, setChecked] = useState<RevisionPreview>()
+  const [extra, collect] = useState<{ ontology: string; mapping: string }>()
   const [error, setError] = useState("")
   const [pending, setPending] = useState(true)
   const path = `export?id=${encodeURIComponent(data.id)}&kind=`
@@ -498,6 +550,7 @@ function Exchange({ data, writable, onSaved, notify }: Props) {
     setPending(true)
     setError("")
     setChecked(undefined)
+    collect(undefined)
     api<{ yaml: string }>(`${path}model`)
       .then((result) => setText(result.yaml))
       .catch((reason: Error) => setError(reason.message))
@@ -509,11 +562,30 @@ function Exchange({ data, writable, onSaved, notify }: Props) {
     setChecked(undefined)
     setError("")
   }
+  async function open(inputs: File[]) {
+    if (inputs.some((f) => f.size > 500000)) throw new Error("每份文件最多 500 KB。")
+    if (inputs.length === 1) {
+      collect(undefined)
+      edit(await inputs[0].text())
+      return
+    }
+    const entries = Object.fromEntries(
+      await Promise.all(inputs.map(async (f) => [f.name.replace(/\.(ya?ml|json)$/i, ""), await f.text()])),
+    )
+    if (inputs.length !== 3 || !entries.model || !entries.ontology || !entries.mapping)
+      throw new Error("请单独选择语义模型，或同时选择 model、ontology、mapping 三份文件。")
+    collect({ ontology: entries.ontology, mapping: entries.mapping })
+    edit(entries.model)
+  }
   async function submit() {
     setPending(true)
     setError("")
-    await api<Dataset>("model", { id: data.id, version: data.version, yaml: text, dryRun: !checked })
-      .then((next) => (checked ? onSaved(next) : setChecked(next)))
+    await api<RevisionPreview>("revisions/preview", {
+      id: data.id,
+      version: data.version,
+      files: { model: text, ...extra },
+    })
+      .then(setChecked)
       .catch((reason: Error) => setError(reason.message))
       .finally(() => setPending(false))
   }
@@ -549,6 +621,18 @@ function Exchange({ data, writable, onSaved, notify }: Props) {
       </div>
       <p className="hint">
         三份文件请放在同一目录，保留原文件名。文件仅包含定义。导出映射需要每张表都定义唯一主键。
+        {writable && (
+          <button
+            className="btn"
+            onClick={() =>
+              void api("revisions/manifest", {})
+                .then((result) => download("manifest.json", JSON.stringify(result, null, 2), "application/json"))
+                .catch((error: Error) => notify(error.message))
+            }
+          >
+            下载兼容清单
+          </button>
+        )}
       </p>
       <section className="stack panel">
         <div className="spread onto-top">
@@ -559,17 +643,17 @@ function Exchange({ data, writable, onSaved, notify }: Props) {
               导入 YAML / JSON
               <input
                 type="file"
+                multiple
                 disabled={pending}
                 accept=".yaml,.yml,.json"
                 onChange={(event) => {
-                  const file = event.target.files?.[0]
+                  const inputs = Array.from(event.target.files ?? [])
                   event.target.value = ""
-                  if (!file) return
+                  if (!inputs.length) return
                   setPending(true)
-                  file
-                    .text()
-                    .then(edit)
-                    .catch(() => setError("文件读取失败，请重新选择。"))
+                  setChecked(undefined)
+                  open(inputs)
+                    .catch((error: Error) => setError(error.message || "文件读取失败，请重新选择。"))
                     .finally(() => setPending(false))
                 }}
               />
@@ -578,7 +662,9 @@ function Exchange({ data, writable, onSaved, notify }: Props) {
         </div>
         {writable && (
           <p className="hint">
-            使用当前数据集的表和字段。仅支持单列多对一关联与基础聚合，发布后将替换该数据集的语义定义，保留明细数据。
+            选择
+            model.yaml，或同时选中三份文件。仅支持与当前表结构匹配的单列多对一关联与基础聚合，发布后保留明细数据。
+            {extra && <strong> 已载入三份文件，验证时将一并校验本体和映射。</strong>}
           </p>
         )}
         <textarea
@@ -597,27 +683,24 @@ function Exchange({ data, writable, onSaved, notify }: Props) {
           </p>
         )}
         {checked && (
-          <div className="stack onto-checked" role="status">
-            <div className="row">
-              <Check size={17} />
-              校验通过 · {checked.model.name}
-            </div>
-            <p>
-              {checked.model.tables.length} 个实体，{checked.model.relations.length} 条关系，
-              {checked.model.metrics.length} 个指标
-            </p>
-            <p>{checked.model.metrics.map((item) => item.label).join("、")}</p>
-          </div>
+          <ModelDiff
+            data={data}
+            preview={checked}
+            onSaved={onSaved}
+            notify={notify}
+            back={() => setChecked(undefined)}
+            done={reload}
+          />
         )}
         <div className="spread onto-top">
           <button className="btn" disabled={pending} onClick={reload}>
             <Database size={15} />
             重新载入 v{data.version}
           </button>
-          {writable && (
+          {writable && !checked && (
             <button className="btn primary" disabled={pending || !text.trim()} onClick={() => void submit()}>
               <GitMerge size={15} />
-              {checked ? `确认发布 v${data.version + 1}` : "验证模型"}
+              验证模型
             </button>
           )}
         </div>

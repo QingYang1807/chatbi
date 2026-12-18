@@ -1,0 +1,74 @@
+.revision-diff,
+.revision-history,
+.snapshot-panel,
+.sheet-quality {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.revision-controls {
+  flex-wrap: wrap;
+}
+.revision-note {
+  display: grid;
+  gap: 6px;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.7;
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
+}
+.revision-current {
+  background: #e8efff;
+  color: #274cc3;
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 3px 8px;
+  margin-left: 10px;
+}
+.revision-diff table td:not(:first-child),
+.revision-diff table th:not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.snapshot-panel .row {
+  flex-wrap: wrap;
+}
+.snapshot-panel h3 {
+  overflow-wrap: anywhere;
+}
+.snapshot-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.snapshot-info b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.sheet-quality input {
+  min-width: 120px;
+  padding: 7px 9px;
+}
+.sheet-issues {
+  display: grid;
+  gap: 10px;
+}
+.sheet-issues label {
+  font-size: 13px;
+}
+@media (max-width: 620px) {
+  .revision-controls {
+    align-items: flex-start;
+  }
+  .snapshot-panel .spread {
+    flex-wrap: wrap;
+  }
+  .revision-diff table td,
+  .revision-diff table th {
+    padding: 10px 8px;
+  }
+}

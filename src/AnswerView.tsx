@@ -1,6 +1,8 @@
 import { useState } from "react"
 import {
   ArrowDownRight,
+  CornerUpLeft,
+  ListFilter,
   ArrowUpRight,
   ChartColumn,
   ChartLine,
@@ -16,19 +18,45 @@ import {
   Table2,
 } from "lucide-react"
 import type { Dataset, Entry } from "../shared/app"
-import type { Answer } from "../shared/model"
-import { compareName, exportCsv, measure, numeric } from "./client"
+import type { Answer, Plan } from "../shared/model"
+import { compareName, measure, numeric } from "./client"
 import { Modal } from "./Modal"
 import { Plot } from "./Plot"
+import { Explore, MeasureStrip, displayedMeasure } from "./Explore"
+import { Contribution } from "./Contribution"
+import { fieldName } from "./ContextBar"
 import { Donut } from "./Donut"
 
 export function AnswerView(p: {
   item: Entry
   data: Dataset
   edit: () => void
+  ask?: (question: string, plan?: Plan) => void
+  restore?: () => void
+  csv: () => void
+  delta: string
   pin?: (chart: Answer["chart"]) => void
 }) {
-  const a = p.item.answer
+  const original = p.item.answer
+  const [chosen, choose] = useState(original.metric.id)
+  const [point, inspect] = useState<string>()
+  const a = displayedMeasure(original, chosen)
+  function drill(label: string) {
+    const field = a.plan.group
+    if (!field || !p.ask) return
+    expand(false)
+    p.ask(`只看${label} · ${a.metric.label}`, {
+      ...a.plan,
+      metric: a.metric.id,
+      measures: undefined,
+      ratio: a.metric.id === "_margin" ? a.plan.ratio : undefined,
+      filters: [...a.plan.filters.filter((f) => f.field !== field), { field, value: label }],
+      group: undefined,
+      limit: undefined,
+      order: undefined,
+      contribution: undefined,
+    })
+  }
   const [tab, setTab] = useState("chart")
   const [style, setStyle] = useState(a.chart)
   const [zoom, expand] = useState(false)
@@ -45,6 +73,7 @@ export function AnswerView(p: {
   const share = Boolean(
     a.plan.group &&
       !a.plan.limit &&
+      !a.measures &&
       ["sum", "count"].includes(a.metric.agg) &&
       a.total > 0 &&
       a.rows.every((r) => r.value >= 0),
@@ -52,9 +81,19 @@ export function AnswerView(p: {
   const range = a.plan.start
     ? `${a.plan.start.replaceAll("-", ".")} – ${a.plan.end?.replaceAll("-", ".")}`
     : "全部日期"
-  const best = a.rows.reduce((x, y) => (x.value >= y.value ? x : y))
-  const delta = a.previous && a.previous > 0 ? (a.total / a.previous - 1) * 100 : undefined
+  const best = a.rows.length ? a.rows.reduce((x, y) => (x.value >= y.value ? x : y)) : undefined
+  const ratio = a.metric.unit === "%"
+  const delta =
+    a.previous === undefined
+      ? undefined
+      : ratio
+        ? a.total - a.previous
+        : a.previous > 0
+          ? (a.total / a.previous - 1) * 100
+          : undefined
+  const changeUnit = ratio ? " 个百分点" : "%"
   const previous = compareName(a)
+  const subset = !!a.plan.limit && chosen !== original.metric.id
   const description = (
     <>
       {a.plan.grain === "month" && a.rows.length === 12 && !a.plan.order ? "这 12 个月的" : ""}
@@ -64,22 +103,28 @@ export function AnswerView(p: {
         <>
           ，{a.plan.compare === "year" ? "同比" : "环比"}
           {delta === 0 ? "持平" : delta > 0 ? "增长" : "下降"}
-          {delta !== 0 && <strong> {Math.abs(delta).toFixed(1)}%</strong>}
+          {delta !== 0 && (
+            <strong>
+              {" "}
+              {numeric(Math.abs(delta), 2)}
+              {changeUnit}
+            </strong>
+          )}
         </>
       ) : a.plan.compare && !a.warning && a.previous === undefined ? (
         "，对比期暂无数据"
       ) : (
         ""
       )}
-      。
-      {a.dimension && a.rows.length > 0 && a.plan.order !== "asc" && (
+      。{subset && "分组按首个指标的排名筛选。"}
+      {!subset && a.dimension && best && a.plan.order !== "asc" && (
         <>
           <strong>{monthLabel(best.label)}</strong>
-          {a.plan.grain ? " 达到峰值" : " 排名第一"}，为 <strong>{measure(best.value, a.metric.unit)}</strong>
+          {a.plan.grain ? "达到峰值" : "排名第一"}，为 <strong>{measure(best.value, a.metric.unit)}</strong>
           {share && `，占比 ${((best.value / a.total) * 100).toFixed(1)}%`}。
         </>
       )}
-      {a.dimension && a.plan.order === "asc" && (
+      {!subset && a.dimension && best && a.plan.order === "asc" && (
         <>
           {a.rows[0].label} 最低，为 {measure(a.rows[0].value, a.metric.unit)}。
         </>
@@ -103,7 +148,7 @@ export function AnswerView(p: {
           ))}
         </div>
         <div className="row tools">
-          <button className="icon-btn" aria-label="导出 CSV" title="导出 CSV" onClick={() => exportCsv(a)}>
+          <button className="icon-btn" aria-label="导出 CSV" title="导出 CSV" onClick={p.csv}>
             <Download />
           </button>
           {!zoom && (
@@ -129,6 +174,14 @@ export function AnswerView(p: {
       </div>
       {tab === "chart" && (
         <div className="chart-view">
+          <MeasureStrip
+            answer={original}
+            active={chosen}
+            choose={(key) => {
+              choose(key)
+              inspect(undefined)
+            }}
+          />
           <div className="spread plot-head">
             <div className="plot-title">
               <h3>
@@ -159,7 +212,9 @@ export function AnswerView(p: {
               </div>
             )}
           </div>
-          {style === "number" ? (
+          {!a.rows.length ? (
+            <p className="hint">该指标在所选分组内没有记录。请查看联合分析表或切换指标。</p>
+          ) : style === "number" ? (
             <div className="big-number">
               <b>
                 {numeric(a.total)} <small>{a.metric.unit}</small>
@@ -167,7 +222,8 @@ export function AnswerView(p: {
               {delta !== undefined && (
                 <span className={delta >= 0 ? "success" : "error"}>
                   {delta >= 0 ? <ArrowUpRight /> : <ArrowDownRight />}
-                  {previous} {numeric(a.previous ?? 0)} · {delta.toFixed(1)}%
+                  {previous} {numeric(a.previous ?? 0)} · {numeric(delta, 2)}
+                  {changeUnit}
                 </span>
               )}
             </div>
@@ -186,8 +242,22 @@ export function AnswerView(p: {
                     {previous}
                   </span>
                 )}
+                {p.ask && a.rows.length <= 60 && <span className="point-hint">点击图表继续分析</span>}
               </div>
-              <Plot key={style} answer={a} style={style} />
+              <Plot key={style + chosen} answer={a} style={style} choose={p.ask ? inspect : undefined} />
+              {point && p.ask && (
+                <Explore
+                  label={point}
+                  data={p.data}
+                  answer={a}
+                  close={() => inspect(undefined)}
+                  submit={(q, plan) => {
+                    expand(false)
+                    inspect(undefined)
+                    p.ask?.(q, plan)
+                  }}
+                />
+              )}
             </>
           )}
         </div>
@@ -205,7 +275,7 @@ export function AnswerView(p: {
                 {a.plan.compare && (
                   <>
                     <th>{previous}</th>
-                    <th>变化率</th>
+                    <th>{ratio ? "变化（百分点）" : "变化率"}</th>
                   </>
                 )}
               </tr>
@@ -213,14 +283,27 @@ export function AnswerView(p: {
             <tbody>
               {a.rows.map((r) => (
                 <tr key={r.label}>
-                  <td>{r.label}</td>
+                  <td>
+                    {a.plan.group && p.ask && r.label !== "（空值）" ? (
+                      <button className="drill" title={`只看${r.label}`} onClick={() => drill(r.label)}>
+                        {r.label}
+                        <ListFilter />
+                      </button>
+                    ) : (
+                      r.label
+                    )}
+                  </td>
                   <td>{numeric(r.value)}</td>
                   {share && <td>{((r.value / a.total) * 100).toFixed(2)}%</td>}
                   {a.plan.compare && (
                     <>
                       <td>{r.previous === undefined ? "—" : numeric(r.previous)}</td>
                       <td>
-                        {r.previous && r.previous > 0 ? `${((r.value / r.previous - 1) * 100).toFixed(2)}%` : "—"}
+                        {ratio && r.previous !== undefined
+                          ? numeric(r.value - r.previous)
+                          : r.previous && r.previous > 0
+                            ? `${((r.value / r.previous - 1) * 100).toFixed(2)}%`
+                            : "—"}
                       </td>
                     </>
                   )}
@@ -237,10 +320,16 @@ export function AnswerView(p: {
     <article className="exchange">
       <div className="question">
         <h1>{p.item.question}</h1>
-        <button className="icon-btn" title="编辑问题" aria-label="编辑问题" onClick={p.edit}>
+        <button className="icon-btn" title="编辑并另起分支" aria-label="编辑问题" onClick={p.edit}>
           <PencilLine />
         </button>
+        {p.restore && (
+          <button className="icon-btn" title="返回这一问" aria-label="返回这一问" onClick={p.restore}>
+            <CornerUpLeft />
+          </button>
+        )}
       </div>
+      {p.delta && <p className="change-line">已调整 · {p.delta}</p>}
       <div className="response">
         <div className="intelligence">
           <Sparkles size={18} fill="currentColor" />
@@ -253,7 +342,25 @@ export function AnswerView(p: {
               {a.source === "llm" ? "模型解析 · " : ""}语义查询完成
             </span>
           </div>
-          <p className="insight">{description}</p>
+          <p className="insight">
+            {a.measures ? (
+              description
+            ) : a.contribution ? (
+              <>
+                较{previous}，{a.metric.label}
+                {a.contribution.delta >= 0 ? "增加" : "减少"}{" "}
+                <strong>{measure(Math.abs(a.contribution.delta), a.metric.unit)}</strong>。
+                {a.contribution.rows[0] && !a.contribution.rows[0].other && (
+                  <>
+                    变化最大的是 <strong>{a.contribution.rows[0].label}</strong>，增减额为{" "}
+                    {numeric(a.contribution.rows[0].delta)} {a.metric.unit}。
+                  </>
+                )}
+              </>
+            ) : (
+              description
+            )}
+          </p>
           {a.warning && <p className="hint">{a.warning}</p>}
           {a.rewrite && <p className="hint">按「{a.rewrite}」计算，请核对筛选条件。</p>}
           {p.item.version !== p.data.version && (
@@ -264,6 +371,7 @@ export function AnswerView(p: {
         </div>
       </div>
       {body}
+      <Contribution answer={original} onAsk={p.ask} />
       {zoom && (
         <Modal wide title={a.title} close={() => expand(false)}>
           {body}
@@ -285,14 +393,46 @@ function Evidence({ entry, data }: { entry: Entry; data: Dataset }) {
     <div className="evidence stack">
       <div>
         <h3>
-          {a.metric.label} · {agg[a.metric.agg]}
+          {a.metric.label} · {a.metric.id === "_margin" ? "汇总后相除" : agg[a.metric.agg]}
         </h3>
+        {a.measures?.map((m) => (
+          <p key={m.metric.id}>
+            {m.metric.label} ·{" "}
+            {m.metric.id === "_margin"
+              ? "毛利润之和 ÷ 销售额之和 × 100%"
+              : `${m.metric.agg}(${m.metric.table}.${m.metric.field})`}
+          </p>
+        ))}
         <p>{a.metric.description || `来自 ${a.metric.table}.${a.metric.field}`}</p>
         <p className="hint">
           {data.model.name} v{entry.version} · {a.metric.table}.{a.metric.field} ·{" "}
           {entry.created ? new Date(entry.created).toLocaleString("zh-CN") : ""}
         </p>
       </div>
+      {entry.version === data.version && (
+        <div className="lineage">
+          <span>{data.model.tables.find((t) => t.id === a.metric.table)?.label}</span>
+          <b>→</b>
+          <span>
+            {a.metric.id === "_margin"
+              ? "毛利润 ÷ 销售额"
+              : fieldName(data, `${a.metric.table}.${a.metric.field}`)}
+          </span>
+          <b>→</b>
+          <span>{a.metric.label}</span>
+          {a.plan.group && <span>按{fieldName(data, a.plan.group)}分组</span>}
+          {a.plan.filters.map((f) => (
+            <span key={f.field}>
+              {fieldName(data, f.field)} = {f.value ?? "空值"}
+            </span>
+          ))}
+        </div>
+      )}
+      {a.usage && (
+        <p className="hint">
+          模型 {a.usage.model} · {a.usage.elapsedMs} ms · {a.usage.tokens} tokens · {a.usage.costSource}
+        </p>
+      )}
       <div className="spread">
         <b>执行 SQL · SQLite</b>
         <button

@@ -5,7 +5,16 @@ import type { Answer, Model } from "../shared/model"
 import { tenancy } from "./tenancy"
 import { fromSheet, sheetSchema, metricSchema } from "./import"
 import { exportModel, importModel, exportOntology, exportMapping } from "./ossie"
-import { execute, ask, planSchema } from "./query"
+import { revisions } from "./revisions"
+import { usage } from "./usage"
+import { configureBudgets, budgetUsage } from "./budget"
+import { samples } from "../shared/examples"
+import { analysisCatalog } from "./analysis"
+import { access } from "./access"
+import { execute, ask, planSchema, QueryClarification } from "./query"
+import { schedules } from "./schedule"
+import { savedQueries } from "./saved-query"
+import { conversations } from "./conversation"
 import { seed } from "./seed"
 
 const id = z.string().min(1).max(60)
@@ -15,6 +24,9 @@ const query = target.extend({
   question: title,
   thread: id.nullish(),
   previous: planSchema.optional(),
+  startQuestion: title.optional(),
+  requestId: id.optional(),
+  parent: id.nullish(),
   plan: planSchema.optional(),
   preview: z.boolean().optional(),
 })
@@ -24,8 +36,19 @@ const fail = (error: string, status = 400) => json({ error }, status)
 
 type RecordModel = { id: string; version: number; updated: number; model: Model }
 function preview(data: RecordModel): Dataset {
+  const fact = data.model.tables[0]
+  const date = fact.fields.find((f) => f.type === "date")
+  const through = date
+    ? fact.rows.reduce(
+        (latest, r) =>
+          typeof r[date.id] === "string" && String(r[date.id]) > latest ? String(r[date.id]) : latest,
+        "",
+      )
+    : undefined
   return {
     ...data,
+    through,
+    derived: analysisCatalog(data.model).metrics.slice(data.model.metrics.length),
     counts: Object.fromEntries(data.model.tables.map((t) => [t.id, t.rows.length])),
     model: { ...data.model, tables: data.model.tables.map((t) => ({ ...t, rows: t.rows.slice(0, 20) })) },
   }
@@ -55,6 +78,11 @@ export function api(db: Database) {
     );
     CREATE INDEX IF NOT EXISTS gallery ON pins(space);
   `)
+  const rev = revisions(db)
+  configureBudgets(db)
+  const meter = usage(db, auth.audit)
+  const history = conversations(db)
+  const acl = access(db, auth.audit)
   function load(space: string, key: string, version?: number): RecordModel {
     const row = db
       .query<{ model: string; version: number; updated: number }, [string, string]>(
@@ -71,6 +99,7 @@ export function api(db: Database) {
     }
   }
 
+  const reports = schedules(db, acl, savedQueries(db, acl, load), auth.audit)
   async function route(req: Request) {
     const url = new URL(req.url)
     const path = url.pathname.slice(5)
@@ -84,6 +113,21 @@ export function api(db: Database) {
     const actor = auth.require(req)
     const space = actor.spaceId
     const user = actor.userId
+    const policy = acl.handle(req, actor, body)
+    if (policy) return policy
+    const billing = meter.handle(req, actor, body)
+    if (billing) return billing
+    if (path === "model-usage" && req.method === "GET") {
+      auth.require(req, "owner")
+      return json(budgetUsage(space, db))
+    }
+    const revision = acl.revision(actor)
+    const restricted = acl.restricted(actor)
+    const scoped = (key: string, version?: number) => acl.scope(actor, load(space, key, version))
+    if (restricted && path.startsWith("revisions/")) throw fail("仅可访问已授权的数据。", 403)
+    if (path.startsWith("revisions/")) return rev.route({ req, path, body, actor, auth, load, save, preview })
+    if (path === "board/refresh" || path === "reports" || path.startsWith("reports/"))
+      return reports.handle(path, req.method, actor, body)
     const key = url.searchParams.get("id") ?? ""
     const threadFor = (threadId: string) => {
       const found = db
@@ -91,17 +135,9 @@ export function api(db: Database) {
           "SELECT id,dataset,title,updated FROM threads WHERE space=? AND user=? AND id=?",
         )
         .get(space, user, threadId)
-      if (!found) throw fail("找不到此对话。", 404)
+      if (!found || !acl.history(actor, threadId)) throw fail("找不到此对话。", 404)
       return found
     }
-    const snapshot = (threadId: string) =>
-      db
-        .query<{ snapshot: string }, [string]>(
-          "SELECT snapshot FROM entries WHERE thread=? ORDER BY rowid DESC LIMIT 100",
-        )
-        .all(threadId)
-        .reverse()
-        .map((e): Entry => JSON.parse(e.snapshot))
     if (req.method === "GET") {
       if (path === "workspace") {
         const sources = db
@@ -122,21 +158,30 @@ export function api(db: Database) {
             "SELECT id,dataset,title,updated FROM threads WHERE space=? AND user=? ORDER BY updated DESC LIMIT 80",
           )
           .all(space, user)
-        const board = db
-          .query<{ snapshot: string }, [string]>("SELECT snapshot FROM pins WHERE space=? ORDER BY rowid DESC")
-          .all(space)
-          .map((r): Card => JSON.parse(r.snapshot))
+        const board = restricted
+          ? []
+          : db
+              .query<{ snapshot: string }, [string]>("SELECT snapshot FROM pins WHERE space=? ORDER BY rowid DESC")
+              .all(space)
+              .map((r): Card => JSON.parse(r.snapshot))
         return json({
-          sources,
-          threads,
-          board,
+          sources: !restricted
+            ? sources
+            : sources
+                .filter((s) => acl.allowed(actor, s.id))
+                .map((s) => ({ ...s, size: scoped(s.id).model.tables[0].rows.length })),
+          threads: threads.filter((t) => acl.history(actor, t.id)),
+          board: restricted ? [] : board,
           engine: (process.env.CHATBI_MODEL_URL && process.env.CHATBI_MODEL) || "",
         } satisfies Workspace)
       }
-      if (path === "dataset") return json(preview(load(space, key)))
-      if (path === "thread") return json(snapshot(threadFor(key).id))
+      if (path === "dataset") return json(preview(scoped(key)))
+      if (path === "conversation" || path === "thread") {
+        const result = history.read(threadFor(key).id)
+        return json(path === "conversation" ? result : result.trail)
+      }
       if (path === "export") {
-        const model = load(space, key).model
+        const model = scoped(key).model
         const kind = url.searchParams.get("kind")
         const yaml =
           kind === "ontology"
@@ -148,41 +193,119 @@ export function api(db: Database) {
       }
     }
     if (req.method !== "POST") return fail("接口不存在。", 404)
+    if (path === "thread/activate") {
+      const input = z.object({ id, entry: id }).parse(body)
+      const thread = threadFor(input.id)
+      history.activate(thread.id, input.entry)
+      return json(history.read(thread.id))
+    }
     if (path === "ask") {
       const input = query.parse(body)
-      const data = load(space, input.id, input.version)
+      const data = scoped(input.id, input.version)
       const thread = input.thread ? threadFor(input.thread) : null
       if (thread && thread.dataset !== data.id) throw fail("请在当前数据源新建对话。")
-      const last = thread ? snapshot(thread.id).at(-1) : null
-      const previous = last?.version === data.version ? last.answer.plan : input.previous
-      const answer = input.plan ? execute(data.model, input.plan) : await ask(data.model, input.question, previous)
-      if (Buffer.byteLength(JSON.stringify(answer)) > 256000)
-        throw fail("结果过大，请缩短分组名称或限定排名数量。")
-      const item: Entry = {
-        id: crypto.randomUUID(),
-        answer,
-        version: data.version,
-        created: Date.now(),
-        question: input.question,
+      if (input.parent && !thread) throw fail("请选择问题所在的对话。")
+      const fingerprint = Bun.SHA256.hash(JSON.stringify(input), "hex")
+      const request = input.requestId ?? crypto.randomUUID()
+      const cached = input.requestId && !input.preview ? history.replay(actor, request, fingerprint) : undefined
+      if (cached?.thread) {
+        threadFor(cached.thread)
+        const carry =
+          !thread && input.startQuestion && cached.item.parent
+            ? history.find(cached.thread, cached.item.parent)
+            : undefined
+        return json({ ...cached, carry })
       }
-      if (auth.require(req).spaceId !== space) throw fail("当前空间已变更，请刷新页面。", 409)
-      if (input.preview) return json({ thread: null, item })
-      const threadId = thread?.id ?? crypto.randomUUID()
-      db.transaction(() => {
-        if (!thread)
-          db.run("INSERT INTO threads VALUES(?,?,?,?,?,?)", [
-            threadId,
-            space,
-            user,
-            data.id,
-            input.question,
-            item.created,
-          ])
-        db.run("INSERT INTO entries VALUES(?,?,?)", [item.id, threadId, JSON.stringify(item)])
-        db.run("UPDATE threads SET updated=? WHERE id=?", [item.created, threadId])
-        auth.audit(actor, "query.run", `${data.model.name} · ${answer.metric.label}`)
-      })()
-      return json({ thread: threadId, item })
+      const parent = thread ? history.find(thread.id, input.parent) : undefined
+      if (parent && parent.version !== data.version && input.parent)
+        throw fail("旧版本的回答仅供回看。请使用当前口径开始新分析。", 409)
+      const previous = thread
+        ? parent?.version === data.version
+          ? parent.answer.plan
+          : undefined
+        : input.previous
+      const demo =
+        input.preview &&
+        !input.plan &&
+        !previous &&
+        !thread &&
+        data.id === "retail" &&
+        data.version === 1 &&
+        samples.some((s) => s.question === input.question)
+      const receipt = demo ? undefined : meter.reserve(actor, request)
+      try {
+        const carry: Entry | undefined =
+          !thread && input.startQuestion && previous && !input.preview
+            ? {
+                id: crypto.randomUUID(),
+                parent: null,
+                status: "complete",
+                question: input.startQuestion,
+                answer: execute(data.model, previous),
+                created: Date.now(),
+                version: data.version,
+              }
+            : undefined
+        const answer = input.plan
+          ? execute(data.model, input.plan)
+          : await ask(data.model, input.question, previous, {
+              space,
+              db,
+              mode: input.preview ? "rules" : "hybrid",
+            })
+        if (
+          Buffer.byteLength(JSON.stringify(answer)) > 256000 ||
+          (carry && Buffer.byteLength(JSON.stringify(carry)) > 256000)
+        )
+          throw fail("结果过大，请缩短分组名称或限定排名数量。")
+        const item: Entry = {
+          id: crypto.randomUUID(),
+          parent: parent?.id ?? carry?.id ?? null,
+          status: "complete",
+          answer,
+          version: data.version,
+          created: Date.now(),
+          question: input.question,
+        }
+        const current = auth.require(req)
+        if (current.spaceId !== space || current.userId !== user || acl.revision(current) !== revision)
+          throw fail("当前空间已变更，请刷新页面。", 409)
+        if (req.signal.aborted) throw fail("查询已取消。", 499)
+        if (thread) threadFor(thread.id)
+        load(space, data.id, data.version)
+        const charge = {
+          costMicros: answer.source === "semantic" ? 0 : answer.usage ? answer.usage.cost * 1000000 : undefined,
+          reuse: !!carry,
+          correction: !!(thread && input.parent !== undefined && history.find(thread.id)?.id !== input.parent),
+        }
+        if (input.preview) {
+          receipt?.finish(true, charge)
+          return json({ thread: null, item })
+        }
+        const threadId = thread?.id ?? crypto.randomUUID()
+        db.transaction(() => {
+          if (!thread) {
+            db.run("INSERT INTO threads VALUES(?,?,?,?,?,?)", [
+              threadId,
+              space,
+              user,
+              data.id,
+              carry?.question ?? input.question,
+              item.created,
+            ])
+          }
+          if (!thread) acl.bind(actor, threadId)
+          if (carry) history.add(threadId, carry)
+          history.add(threadId, item)
+          if (input.requestId)
+            db.run("INSERT INTO query_receipts VALUES (?,?,?,?,?)", [space, user, request, fingerprint, item.id])
+          receipt?.finish(true, charge)
+          auth.audit(actor, "query.run", `${data.model.name} · ${answer.metric.label}`)
+        })()
+        return json({ thread: threadId, item, carry })
+      } finally {
+        receipt?.finish(false)
+      }
     }
     if (path === "thread/delete") {
       const thread = threadFor(z.object({ id }).parse(body).id)
@@ -198,6 +321,7 @@ export function api(db: Database) {
       return json({ ok: true })
     }
     function save(model: Model, dataset: string, version: number, action: string) {
+      if (version > 1) rev.authorize(actor)
       if (model.tables.length > 8 || model.metrics.length > 128 || model.relations.length > 12)
         throw fail("单个模型最多 8 张表、128 个指标和 12 条关联。")
       exportModel(model)
@@ -213,11 +337,13 @@ export function api(db: Database) {
         throw fail("空间数据源已达 64 MiB，请先清理不再使用的数据源。")
       const size = model.tables[0].rows.length
       db.transaction(() => {
+        if (dataset === "retail" && version === 2) rev.record(actor, "retail", 1, example, "seed")
         db.run(
           `INSERT INTO sources(space,id,name,version,updated,size,model) VALUES(?,?,?,?,?,?,?)
           ON CONFLICT(space,id) DO UPDATE SET name=excluded.name,version=excluded.version,updated=excluded.updated,size=excluded.size,model=excluded.model`,
           [space, dataset, model.name, version, now, size, encoded],
         )
+        rev.record(actor, dataset, version, model, action)
         auth.audit(actor, action, `${model.name} · v${version}`)
       })()
       return json(preview({ id: dataset, model, version, updated: now }))
@@ -246,6 +372,7 @@ export function api(db: Database) {
           name: title,
           question: title,
           plan: planSchema,
+          live: z.boolean().optional(),
           chart: z.enum(["line", "bar", "pie", "number"]).optional(),
         })
         .parse(body)
@@ -253,16 +380,27 @@ export function api(db: Database) {
       if (count && count.n >= 30) throw fail("单个看板最多可保存 30 张卡片。")
       const answer: Answer = execute(model, pin.plan)
       if (Buffer.byteLength(JSON.stringify(answer)) > 256000) throw fail("结果过大，请缩小查询范围。")
+      if (
+        pin.chart === "pie" &&
+        (!pin.plan.group ||
+          pin.plan.limit ||
+          answer.total <= 0 ||
+          answer.rows.some((r) => r.value < 0) ||
+          !["sum", "count"].includes(answer.metric.agg))
+      )
+        throw fail("该查询不能保存为占比图。")
       const card: Card = {
         id: crypto.randomUUID(),
         dataset: data.id,
         name: pin.name,
+        live: pin.live,
         answer: { ...answer, chart: pin.chart ?? answer.chart },
         question: pin.question,
         created: Date.now(),
         version: data.version,
       }
       db.run("INSERT INTO pins VALUES(?,?,?,?,?)", [card.id, space, data.id, card.name, JSON.stringify(card)])
+      meter.note(actor, "reuse")
       auth.audit(actor, "board.pin", model.name)
       return json(card)
     }
@@ -296,9 +434,10 @@ export function api(db: Database) {
     return fail("接口不存在。", 404)
   }
 
-  return async (req: Request) => {
+  const handle = async (req: Request) => {
     const res = await route(req).catch((e: unknown) => {
       if (e instanceof Response) return e
+      if (e instanceof QueryClarification) return json({ error: e.message, choices: e.choices }, 422)
       if (e instanceof z.ZodError)
         return fail(`输入格式有误，请检查 ${e.issues[0].path.join(" / ")} 的内容或长度。`)
       if (e instanceof Error && /[\u4e00-\u9fa5]/.test(e.message)) return fail(e.message)
@@ -308,4 +447,5 @@ export function api(db: Database) {
     res.headers.set("Cache-Control", "no-store")
     return res
   }
+  return Object.assign(handle, { tick: reports.tick })
 }

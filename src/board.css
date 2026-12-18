@@ -1,0 +1,100 @@
+.board-space .tabs button[aria-pressed="true"] {
+  background: white;
+  color: var(--blue);
+  box-shadow: 0 1px 4px #142c5a19;
+}
+.board-space .tabs {
+  display: flex;
+  gap: 4px;
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 4px;
+}
+.board .report-card {
+  min-width: 0;
+  gap: 12px;
+}
+.report-card h3,
+.report-row h3 {
+  overflow-wrap: anywhere;
+}
+.report-card .icon-btn {
+  flex: none;
+}
+.report-card .kpi {
+  align-items: baseline;
+}
+.kpi h2 {
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+}
+.live-label,
+.fixed-label {
+  font-size: 11.5px;
+  white-space: nowrap;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: #eef2f7;
+  color: #586683;
+}
+.live-label {
+  background: #e4f6f0;
+  color: #067255;
+}
+.card-ops,
+.schedule-line,
+.mini-metrics {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.card-ops {
+  margin-top: auto;
+  padding-top: 9px;
+}
+.card-ops .btn {
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
+.schedule-line {
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  justify-content: space-between;
+}
+.schedule-line .row {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.mini-metrics {
+  gap: 16px;
+}
+.mini-metrics span {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.mini-metrics b {
+  color: var(--ink);
+  font-size: 17px;
+}
+.report-row p {
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .board-tabs {
+    flex-wrap: wrap;
+  }
+  .board-tabs > .btn {
+    display: none;
+  }
+  .board-space .tabs button {
+    padding: 7px 9px;
+  }
+  .board-space .tabs svg {
+    width: 14px;
+  }
+}

@@ -1,14 +1,21 @@
-import { useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { ArrowRight, Check, Database, FileSpreadsheet, FileUp, Trash2 } from "lucide-react"
 import type { Dataset, Workspace } from "../shared/app"
 import type { Cell } from "../shared/model"
 import { api, numeric } from "./client"
 import { Modal } from "./Modal"
+import { Snapshots } from "./Snapshots"
+import { ModelDiff, type RevisionProps } from "./ModelDiff"
+import type { Mode, RevisionPreview } from "../shared/revisions"
+import { profileSheet } from "../shared/profile"
 
 export function Sources(p: {
   data: Dataset
   workspace: Workspace
   owner: boolean
+  writable: boolean
+  onSaved: (d: Dataset) => void
+  notify: (message: string) => void
   choose: (key: string) => void
   ask: () => void
   remove: (key: string) => void
@@ -16,6 +23,10 @@ export function Sources(p: {
   const [remove, confirm] = useState("")
   const [selected, set] = useState("")
   const t = p.data.model.tables.find((t) => t.id === selected) ?? p.data.model.tables[0]
+  function saved(d: Dataset) {
+    p.onSaved(d)
+    p.notify(`已切换到 ${d.model.name} v${d.version}`)
+  }
   return (
     <div className="stack">
       <div className="source-grid">
@@ -47,6 +58,22 @@ export function Sources(p: {
           </article>
         ))}
       </div>
+      <Snapshots
+        key={`${p.data.id}-${p.data.version}`}
+        {...p}
+        onSaved={saved}
+        uploader={(close) => (
+          <ImportFile
+            space=""
+            imported={saved}
+            update={{
+              ...p,
+              onSaved: saved,
+              close,
+            }}
+          />
+        )}
+      />
       <div className="spread">
         <h2>数据预览</h2>
         <button className="btn" onClick={p.ask}>
@@ -108,37 +135,58 @@ export function Sources(p: {
   )
 }
 
-type Sheet = { columns: string[]; rows: Cell[][]; preview: { id: string; row: Cell[] }[] }
-export function ImportFile(p: { space: string; imported: (data: Dataset) => void }) {
+type Sheet = { columns: string[]; rows: Cell[][] }
+export function ImportFile(p: {
+  space: string
+  initialFile?: File
+  imported: (data: Dataset) => void
+  update?: RevisionProps & { close: () => void }
+}) {
   const [sheet, setSheet] = useState<Sheet>()
   const [name, setName] = useState("")
   const [error, report] = useState("")
   const [busy, wait] = useState(false)
-  async function open(file: File) {
+  const [mode, selectMode] = useState<Mode>("append")
+  const [preview, stage] = useState<RevisionPreview>()
+  const root = p.update?.data.model.tables[0]
+  const reportSheet = useMemo(
+    () =>
+      sheet
+        ? profileSheet(
+            { ...sheet, name: "" },
+            root
+              ? sheet.columns.map((_, i) => root.fields.find((f) => f.id === `c${i + 1}`) ?? root.fields[i])
+              : undefined,
+          )
+        : undefined,
+    [sheet, root],
+  )
+  const open = useCallback(async (file: File) => {
     if (file.size > 10 * 1024 * 1024) throw new Error("文件超过 10 MB，请拆分后再试。")
     if (!/\.(csv|xlsx|tsv)$/i.test(file.name)) throw new Error("请使用 CSV、TSV 或 XLSX 格式。")
     setName(file.name.replace(/\.[^.]+$/, "").slice(0, 80))
     const matrix = await parseFile(file)
     const columns = matrix[0]?.map((v) => String(v ?? "").trim())
-    if (
-      !columns?.length ||
-      matrix.length < 2 ||
-      columns.some((c) => !c) ||
-      new Set(columns).size !== columns.length
-    )
-      throw new Error("第一行须为有效且不重复的列名，下方至少有一行数据。")
+    if (!columns?.length || matrix.length < 2) throw new Error("第一行须为表头，下方至少有一行数据。")
     if (columns.length > 100 || matrix.length > 50001) throw new Error("单次导入最多 5 万行、100 列。")
-    if (matrix.some((r) => r.length !== columns.length)) throw new Error("存在与表头列数不一致的数据行。")
-    setSheet({
-      columns,
-      rows: matrix.slice(1),
-      preview: matrix.slice(1, 6).map((row) => ({ id: crypto.randomUUID(), row })),
-    })
-  }
-  function run(job: Promise<unknown>) {
+    setSheet({ columns, rows: matrix.slice(1) })
+  }, [])
+  const run = useCallback((job: Promise<unknown>) => {
     wait(true)
     report("")
     job.catch((e) => report(e.message)).finally(() => wait(false))
+  }, [])
+  useEffect(() => {
+    if (p.initialFile) run(open(p.initialFile))
+  }, [p.initialFile, open, run])
+  if (preview && p.update)
+    return <ModelDiff {...p.update} preview={preview} back={() => stage(undefined)} done={p.update.close} />
+  function submit() {
+    if (!sheet) return
+    const batch = { name, rows: sheet.rows, columns: sheet.columns }
+    if (!p.update) return run(api<Dataset>("import", batch).then(p.imported))
+    const data = p.update.data
+    run(api<RevisionPreview>("revisions/update", { id: data.id, version: data.version, batch, mode }).then(stage))
   }
   return (
     <div className="stack">
@@ -148,6 +196,7 @@ export function ImportFile(p: { space: string; imported: (data: Dataset) => void
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault()
+            e.stopPropagation()
             const f = e.dataTransfer.files[0]
             if (f && !busy) run(open(f))
           }}
@@ -183,35 +232,40 @@ export function ImportFile(p: { space: string; imported: (data: Dataset) => void
               重选文件
             </button>
           </div>
-          <label>
-            数据源名称
-            <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  {sheet.columns.map((c) => (
-                    <th key={c}>{c}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {sheet.preview.map((r) => (
-                  <tr key={r.id}>
-                    {sheet.columns.map((c, k) => (
-                      <td key={c}>{r.row[k] ?? "—"}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {p.update ? (
+            <label>
+              更新方式
+              <select value={mode} onChange={(event) => selectMode(event.target.value as Mode)}>
+                <option value="append">追加新行 · 遇到重复主键会停止</option>
+                <option value="upsert" disabled={!root?.key}>
+                  按主键合并 · 同键覆盖，其余新增
+                </option>
+                <option value="replace">全量替换 · 使用文件中的全部行</option>
+              </select>
+            </label>
+          ) : (
+            <label>
+              数据源名称
+              <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+            </label>
+          )}
+          {reportSheet && (
+            <Quality
+              sheet={sheet}
+              profile={reportSheet}
+              correct={(value) => {
+                setSheet(value)
+                report("")
+              }}
+            />
+          )}
         </>
       )}
       <p className="hint">
-        预览在浏览器中完成。确认后，数据将保存在服务器的「{p.space}」中，该空间成员均可访问。请先脱敏。日期建议使用
-        YYYY-MM-DD，数值列默认求和，导入后可在业务本体中修改。
+        {p.update
+          ? "请使用与原始数据相同的列名和顺序。先检查变动及试算结果，再发布更新。"
+          : `预览在浏览器中完成。确认后将保存在「${p.space}」，请先脱敏。`}
+        日期建议使用 YYYY-MM-DD。表头可直接修改。
       </p>
       {error && (
         <p className="error" role="alert">
@@ -221,12 +275,10 @@ export function ImportFile(p: { space: string; imported: (data: Dataset) => void
       {sheet && (
         <button
           className="btn primary"
-          disabled={busy || !name.trim()}
-          onClick={() =>
-            run(api<Dataset>("import", { name, columns: sheet.columns, rows: sheet.rows }).then(p.imported))
-          }
+          disabled={busy || !name.trim() || !!reportSheet?.rejected}
+          onClick={submit}
         >
-          {busy ? "正在导入…" : "确认导入"}
+          {busy ? "处理中…" : p.update ? "预览更新" : "确认导入"}
         </button>
       )}
     </div>
@@ -249,4 +301,102 @@ async function parseFile(file: File): Promise<Cell[][]> {
   })
   if (result.errors.some((e) => e.type !== "Delimiter")) throw new Error("文件解析失败，请检查列分隔符和引号。")
   return result.data.map((r) => r.map((v) => v.trim() || null))
+}
+
+function Quality(p: { sheet: Sheet; profile: ReturnType<typeof profileSheet>; correct: (next: Sheet) => void }) {
+  const sheet = p.sheet
+  const report = p.profile
+  function fix(line: number, values: Cell[]) {
+    p.correct({ ...sheet, rows: sheet.rows.with(line - 2, values) })
+  }
+  return (
+    <div className="stack sheet-quality">
+      <div className="snapshot-info">
+        <span>
+          有效 <b>{numeric(report.valid)} 行</b>
+        </span>
+        <span>
+          拒绝 <b>{numeric(report.rejected)} 行</b>
+        </span>
+        <span>
+          空值 <b>{numeric(report.empty)} 个</b>
+        </span>
+        <span>预览前 5 行</span>
+      </div>
+      {report.headerIssue && (
+        <p className="error" role="alert">
+          {report.headerIssue}
+        </p>
+      )}
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              {report.fields.map((f, i) => (
+                <th key={f.id}>
+                  <input
+                    aria-label={`第 ${i + 1} 列名称`}
+                    maxLength={80}
+                    value={sheet.columns[i]}
+                    onChange={(event) =>
+                      p.correct({ ...sheet, columns: sheet.columns.with(i, event.target.value) })
+                    }
+                  />
+                  <div className="hint">{{ number: "数值", date: "日期", text: "文本" }[f.type]}</div>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {report.rows.slice(0, 5).map((row, index) => (
+              <tr key={`line-${String(index + 2)}`}>
+                {report.fields.map((f, j) => (
+                  <td key={f.id}>{row[j] ?? "—"}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {report.issues.length > 0 && (
+        <div className="sheet-issues">
+          <p className="error" role="alert">
+            请修正异常后再提交。最多展示前 30 项，修改后移出输入框重新检查。
+          </p>
+          {report.issues.map((issue) => {
+            const row = sheet.rows[issue.line - 2]
+            const message = `第 ${issue.line} 行 · ${issue.reason}`
+            if (issue.column < 0)
+              return (
+                <div className="spread" key={message}>
+                  <span>{message}</span>
+                  {row.length < sheet.columns.length ? (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() =>
+                        fix(issue.line, [...row, ...Array<Cell>(sheet.columns.length - row.length).fill(null)])
+                      }
+                    >
+                      行尾补空值
+                    </button>
+                  ) : (
+                    <span className="hint">请在源文件中修正多余列</span>
+                  )}
+                </div>
+              )
+            return (
+              <label key={`${issue.line}-${issue.column}`}>
+                {message} · {sheet.columns[issue.column]}
+                <input
+                  defaultValue={row[issue.column] ?? ""}
+                  onBlur={(e) => fix(issue.line, row.with(issue.column, e.target.value.trim() || null))}
+                />
+              </label>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
 }

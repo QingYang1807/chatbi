@@ -1,0 +1,10 @@
+.account-tabs {max-width:100%;flex-wrap:wrap}
+.account-access,.account-access label,.account-access select,.account-access input {min-width:0;max-width:100%}
+.account-access .access-fields {max-height:220px;overflow:auto;display:grid;gap:8px}
+.account-access .access-fields label {display:flex;flex-direction:row;align-items:center;gap:8px;overflow-wrap:anywhere}
+.account-access .access-fields input[type=checkbox] {width:16px;height:16px;min-height:16px;flex:none;accent-color:var(--primary,#345dfd)}
+.account-recovery summary {font-weight:600;cursor:pointer}
+.account-recovery[open] summary {margin-bottom:16px}
+.pilot-usage progress {width:100%;accent-color:var(--primary,#345dfd);height:14px}
+.pilot-usage dd,.pilot-usage dt {margin:0}
+.pilot-usage dd {font-weight:600;font-variant-numeric:tabular-nums}

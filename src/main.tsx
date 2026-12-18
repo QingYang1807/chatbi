@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client"
 import {
   ArrowRight,
   ArrowUp,
+  Square,
   BarChart3,
   BookOpen,
   Boxes,
@@ -26,9 +27,17 @@ import {
   Trash2,
   UserRound,
   Users,
-  X,
 } from "lucide-react"
-import type { Dataset, Workspace, Entry, Result, Card, Thread } from "../shared/app"
+import type {
+  Dataset,
+  Workspace,
+  Entry,
+  Result,
+  Card,
+  Thread,
+  Conversation,
+  ConversationNode,
+} from "../shared/app"
 import type { Session } from "../shared/session"
 import type { Plan, Answer } from "../shared/model"
 import { Account } from "./Account"
@@ -37,10 +46,12 @@ import { Builder } from "./Builder"
 import { Modal } from "./Modal"
 import { Ontology } from "./Ontology"
 import { Sources, ImportFile } from "./Sources"
-import { Plot } from "./Plot"
-import { Donut } from "./Donut"
-import { api, setSpace, measure } from "./client"
+import { Board } from "./Board"
+import { ContextBar, Branches, difference } from "./ContextBar"
+import { Clarification } from "./Clarification"
+import { api, setSpace, ApiError, exportCsv } from "./client"
 import "./style.css"
+import "./dialogue.css"
 
 const pages = [
   { id: "chat", label: "智能问数", icon: MessageCircle },
@@ -49,14 +60,9 @@ const pages = [
   { id: "ontology", label: "业务本体", icon: Boxes },
 ] as const
 type Page = (typeof pages)[number]["id"]
-const samples = [
-  { title: "销售额趋势与同比分析", question: "近 12 个月的销售额趋势如何？与去年同期对比" },
-  { title: "各渠道销售额占比", question: "今年各渠道销售额占比" },
-  { title: "地区毛利润排名", question: "今年各地区毛利润排名" },
-  { title: "畅销商品 Top 10", question: "本月按商品统计销量前 10" },
-]
+import { samples } from "../shared/examples"
 const start = { session: await api<Session>("auth/session").catch(() => null) }
-if (start.session) setSpace(start.session.space.id)
+if (start.session) setSpace(start.session.space.id, start.session.space.revision)
 function App({ session }: { session: Session }) {
   const [work, set] = useState<Workspace>()
   const [data, select] = useState<Dataset>()
@@ -64,12 +70,19 @@ function App({ session }: { session: Session }) {
   const [list, update] = useState<Entry[]>([])
   const [thread, selectThread] = useState<string | null>(null)
   const [example, mark] = useState("")
+  const [nodes, tree] = useState<ConversationNode[]>([])
+  const [editing, edit] = useState<Entry>()
+  const [choices, clarify] = useState<string[]>([])
+  const [pending, setPending] = useState("")
+  const retry = useRef<(() => void) | undefined>(undefined)
+  const abort = useRef<AbortController | null>(null)
   const [dialog, open] = useState("")
   const [draft, write] = useState("")
   const [error, report] = useState("")
   const [notice, notify] = useState("")
   const [running, busy] = useState(false)
   const [search, find] = useState("")
+  const [dropped, drop] = useState<File>()
   const [mobile, menu] = useState(false)
   const [collapsed, hide] = useState(false)
   const [pin, savePin] = useState<{ item: Entry; chart: Answer["chart"] }>()
@@ -98,7 +111,30 @@ function App({ session }: { session: Session }) {
   const input = useRef<HTMLTextAreaElement>(null)
   const scroll = useRef<HTMLElement>(null)
   const last = list.at(-1)
+  const base = editing ? list.find((e) => e.id === nodes.find((n) => n.id === editing.id)?.parent) : last
+  const context = base?.version === data?.version ? base : undefined
+  const restricted = session.space.restricted
   const writable = session.space.role !== "viewer"
+  useEffect(() => {
+    function dragging(event: DragEvent) {
+      if (event.dataTransfer?.types.includes("Files")) event.preventDefault()
+    }
+    function importDrop(event: DragEvent) {
+      const files = event.dataTransfer?.files
+      if (!files?.length) return
+      event.preventDefault()
+      if (!writable || dialog) return
+      if (files.length > 1) return notify("请逐个导入文件，之后可以在业务本体中关联。")
+      drop(files[0])
+      open("upload")
+    }
+    window.addEventListener("dragover", dragging)
+    window.addEventListener("drop", importDrop)
+    return () => {
+      window.removeEventListener("dragover", dragging)
+      window.removeEventListener("drop", importDrop)
+    }
+  }, [dialog, writable])
   const latest = useRef(0)
 
   useEffect(() => {
@@ -106,13 +142,57 @@ function App({ session }: { session: Session }) {
     const id = setTimeout(() => notify(""), 3500)
     return () => clearTimeout(id)
   }, [notice])
+  const draftKey =
+    data && !editing && !example
+      ? [session.user.id, session.space.id, session.space.revision, data.id, data.version, thread ?? "draft"].join(
+          ".",
+        )
+      : ""
+  useEffect(() => {
+    if (draftKey) write(sessionStorage.getItem(draftKey) ?? "")
+  }, [draftKey])
+  function compose(text: string) {
+    write(text)
+    if (draftKey) sessionStorage.setItem(draftKey, text)
+  }
+  async function validateSession() {
+    const now = await api<Session>("auth/session")
+    if (
+      now.user.id === session.user.id &&
+      now.space.id === session.space.id &&
+      now.space.revision === session.space.revision &&
+      now.space.role === session.space.role
+    )
+      return true
+    abort.current?.abort()
+    latest.current++
+    select(undefined)
+    set(undefined)
+    location.reload()
+    return false
+  }
+  const recheck = useEffectEvent(() => {
+    if (!document.hidden) validateSession().catch(() => notify("连接中断，请重新连接后继续。"))
+  })
+  useEffect(() => {
+    const changed = () => recheck()
+    window.addEventListener("focus", changed)
+    document.addEventListener("visibilitychange", changed)
+    const timer = setInterval(changed, 30000)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener("focus", changed)
+      document.removeEventListener("visibilitychange", changed)
+    }
+  }, [])
   const bootstrap = useEffectEvent(async () => {
     const initial = await api<Workspace>("workspace")
     set(initial)
     const recent = initial.threads[0]
     if (recent) return loadThread(recent)
     const source = initial.sources[0]
-    if (source.id === "retail" && source.version === 1) return runExample(samples[0])
+    if (!source) return
+    if (!restricted && source.id === "retail" && source.version === 1) return runExample(samples[0])
     return pick(source.id, "chat")
   })
   useEffect(() => {
@@ -120,6 +200,12 @@ function App({ session }: { session: Session }) {
   }, [])
   function reset() {
     latest.current++
+    abort.current?.abort()
+    abort.current = null
+    retry.current = undefined
+    edit(undefined)
+    tree([])
+    clarify([])
     busy(false)
     report("")
     write("")
@@ -155,12 +241,13 @@ function App({ session }: { session: Session }) {
     const seq = latest.current
     const [source, entries] = await Promise.all([
       api<Dataset>(`dataset?id=${item.dataset}`),
-      api<Entry[]>(`thread?id=${item.id}`),
+      api<Conversation>(`conversation?id=${item.id}`),
     ])
     if (seq !== latest.current) return
     select(source)
     selectThread(item.id)
-    update(entries)
+    update(entries.trail)
+    tree(entries.nodes)
     go("chat")
     toLast()
   }
@@ -182,32 +269,94 @@ function App({ session }: { session: Session }) {
     mark(item.title)
     await run(item.question, undefined, source)
   }
-  async function run(text: string, plan?: Plan, sample?: Dataset) {
+  async function activate(id: string) {
+    if (!thread || running) return
+    const seq = ++latest.current
+    const result = await api<Conversation>("thread/activate", { id: thread, entry: id }).catch(fail)
+    if (!result || seq !== latest.current) return
+    edit(undefined)
+    open("")
+    report("")
+    update(result.trail)
+    tree(result.nodes)
+    toLast()
+    input.current?.focus()
+  }
+  function stop() {
+    ++latest.current
+    abort.current?.abort()
+    abort.current = null
+    busy(false)
+    compose(pending)
+    notify("已停止等待，可修改问题后再发送")
+  }
+  async function run(text: string, plan?: Plan, sample?: Dataset, requestId = crypto.randomUUID()) {
     const source = sample ?? data
     if (!text.trim() || !source || (!sample && running)) return
+    const move = text.trim().replace(/[。！!?？]/g, "")
+    if (!sample && !plan && !editing && /^(撤销|撤回|退回上一问|回到上一问|上一步)$/.test(move)) {
+      if (!thread || list.length < 2) return report("还没有可以返回的上一问。")
+      compose("")
+      return activate(list[list.length - 2].id)
+    }
+    if (!sample && !plan && !editing && thread && /^回到.+(?:版|问)$/.test(move)) {
+      const term = move.replace(/^回到(刚才|之前)?/, "").replace(/(那一?|这)?(版|问)$/, "")
+      const matches = nodes.filter((n) => n.question.includes(term))
+      if (matches.length === 1) {
+        compose("")
+        return activate(matches[0].id)
+      }
+      open("branches")
+      return
+    }
     const seq = ++latest.current
+    const controller = new AbortController()
+    abort.current = controller
     busy(true)
+    setPending(text)
     report("")
+    clarify([])
+    retry.current = undefined
     open("")
     write("")
+    const parent = !sample ? context : undefined
     const query = {
       id: source.id,
       version: source.version,
       question: text.trim(),
       thread: sample ? null : thread,
+      requestId,
       plan,
       preview: !!sample,
-      previous: !sample && last && last.version === source.version ? last.answer.plan : undefined,
+      parent: thread && !sample ? (parent?.id ?? null) : undefined,
+      previous: !thread ? parent?.answer.plan : undefined,
+      startQuestion: !thread ? parent?.question : undefined,
     }
-    const result = await api<Result>("ask", query).catch((e) => {
+    const result = await api<Result & { carry?: Entry }>("ask", query, controller.signal).catch((e) => {
       if (seq === latest.current) {
-        write(text)
+        compose(text)
         report(e.message)
+        if (e instanceof ApiError) clarify(e.choices)
+        retry.current = () => run(text, plan, sample, requestId)
         busy(false)
       }
     })
     if (!result || seq !== latest.current) return
-    update(sample ? [result.item] : [...list, result.item])
+    const prefix = parent && thread ? list.slice(0, list.indexOf(parent) + 1) : result.carry ? [result.carry] : []
+    update([...prefix, result.item])
+    if (result.thread) {
+      const next = [
+        ...(thread ? nodes : []),
+        ...[result.carry, result.item].flatMap((entry) =>
+          entry
+            ? [{ id: entry.id, parent: entry.parent ?? null, question: entry.question, version: entry.version }]
+            : [],
+        ),
+      ]
+      tree(next)
+    }
+    if (draftKey && !sample) sessionStorage.removeItem(draftKey)
+    edit(undefined)
     selectThread(result.thread)
     busy(false)
     if (!sample) {
@@ -216,7 +365,21 @@ function App({ session }: { session: Session }) {
       toLast()
     }
   }
-
+  if (work && !work.sources.length)
+    return (
+      <div className="empty stack">
+        <h2>当前没有可用的数据源</h2>
+        <p>数据已更新或权限已变更，请联系空间所有者重新授权。</p>
+        <button className="btn" onClick={() => open("account")}>
+          切换工作空间
+        </button>
+        {dialog === "account" && (
+          <Modal title="工作空间" close={() => open("")}>
+            <Account tab="account" session={session} onSession={() => location.reload()} />
+          </Modal>
+        )}
+      </div>
+    )
   if (!work || !data) return <Loading error={error} />
   const source = data
   const workspace = work
@@ -227,10 +390,11 @@ function App({ session }: { session: Session }) {
     t.fields.filter((f) => f.type === "text" && f.id !== t.key && !f.id.endsWith("_id")),
   )
   const metric = data.model.metrics[0]
+  const catalog = [...data.model.metrics, ...(data.derived ?? [])]
   const suggestions =
-    retail && data.version === 1
+    !restricted && retail && data.version === 1
       ? last
-        ? ["按地区拆解", "看看各渠道销售额占比", "今年各品类毛利润排名"]
+        ? ["按地区拆解", "今年各渠道销售额占比", "今年各品类销售额同比增长贡献"]
         : samples.map((s) => s.question)
       : [
           metric.label,
@@ -239,6 +403,7 @@ function App({ session }: { session: Session }) {
         ]
   const filtered = work.threads.filter((t) => t.title.toLowerCase().includes(search.toLowerCase()))
   function close() {
+    drop(undefined)
     open("")
     savePin(undefined)
     setDelete(undefined)
@@ -246,8 +411,9 @@ function App({ session }: { session: Session }) {
   function fail(e: Error) {
     notify(e.message)
   }
-  function persist(item: Entry, chart: Answer["chart"], name: string) {
+  function persist(item: Entry, chart: Answer["chart"], name: string, live: boolean) {
     api("board/pin", {
+      live,
       name,
       question: item.question,
       id: source.id,
@@ -286,7 +452,7 @@ function App({ session }: { session: Session }) {
       {mobile && <button className="shade" aria-label="收起导航" onClick={() => menu(false)} />}
       <aside>
         <div className="spread brand-line">
-          <button className="brand" onClick={() => runExample(samples[0]).catch(fail)}>
+          <button className="brand" onClick={() => (restricted ? fresh() : runExample(samples[0]).catch(fail))}>
             <img src="/icon.svg" alt="" width={32} height={32} />
             ChatBI
           </button>
@@ -354,17 +520,22 @@ function App({ session }: { session: Session }) {
               {!filtered.length && <p className="hint">未找到匹配的对话</p>}
             </>
           )}
-          <div className="sidebar-heading">示例分析</div>
-          {samples.map((s) => (
-            <button
-              key={s.title}
-              className={`sample ${isChat && s.title === example ? "current" : ""}`}
-              onClick={() => runExample(s).catch(fail)}
-            >
-              <MessageSquare />
-              {s.title}
-            </button>
-          ))}
+          {!restricted && (
+            <>
+              {" "}
+              <div className="sidebar-heading">示例分析</div>
+              {samples.map((s) => (
+                <button
+                  key={s.title}
+                  className={`sample ${isChat && s.title === example ? "current" : ""}`}
+                  onClick={() => runExample(s).catch(fail)}
+                >
+                  <MessageSquare />
+                  {s.title}
+                </button>
+              ))}
+            </>
+          )}
         </div>
         <div className="side-end">
           <button onClick={() => open("team")}>
@@ -409,6 +580,11 @@ function App({ session }: { session: Session }) {
               {retail && <small>示例</small>}
               <ChevronDown />
             </button>
+            <span className="source-meta">
+              v{data.version}
+              {data.through && ` · 数据截至 ${data.through}`}
+              {restricted && " · 限定范围"}
+            </span>
           </div>
           <div className="row">
             <button className="engine" title="查看查询引擎" onClick={() => open("guide")}>
@@ -444,12 +620,28 @@ function App({ session }: { session: Session }) {
                   </div>
                 </section>
               )}
-              {list.map((entry) => (
+              {list.map((entry, i) => (
                 <AnswerView
                   key={entry.id}
                   item={entry}
                   data={source}
+                  delta={i > 0 ? difference(source, list[i - 1], entry) : ""}
+                  ask={
+                    entry === last && entry.version === data.version && !running
+                      ? (q, plan) => run(q, plan)
+                      : undefined
+                  }
+                  restore={thread && entry !== last ? () => activate(entry.id) : undefined}
+                  csv={() =>
+                    validateSession()
+                      .then((ok) => {
+                        if (ok) exportCsv(entry.answer)
+                      })
+                      .catch(fail)
+                  }
                   edit={() => {
+                    if (running) return
+                    if (thread) edit(entry)
                     write(entry.question)
                     input.current?.focus()
                   }}
@@ -463,7 +655,7 @@ function App({ session }: { session: Session }) {
               {running && (
                 <p className="row thinking">
                   <LoaderCircle className="spin" />
-                  正在核对指标并计算…
+                  正在核对指标并计算「{pending}」…
                 </p>
               )}
               {last && !running && (
@@ -482,6 +674,13 @@ function App({ session }: { session: Session }) {
               <h1>{title}</h1>
               {page === "sources" && (
                 <Sources
+                  writable={writable}
+                  notify={notify}
+                  onSaved={(next: Dataset) => {
+                    reset()
+                    select(next)
+                    refresh().catch(fail)
+                  }}
                   data={data}
                   owner={session.space.role === "owner"}
                   workspace={work}
@@ -504,55 +703,16 @@ function App({ session }: { session: Session }) {
                 />
               )}
               {page === "board" && (
-                <section className="stack">
-                  <p className="muted">保存查询时的结果快照 · {session.space.name}成员可见</p>
-                  {!work.board.length && (
-                    <div className="empty stack">
-                      <LayoutDashboard />
-                      <h2>还没有保存的图表</h2>
-                      <p className="muted">
-                        {writable
-                          ? "在问数结果中选择「加入看板」，就能把关键指标放到这里。"
-                          : "请联系编辑者添加图表。"}
-                      </p>
-                      <button className="btn primary" onClick={() => go("chat")}>
-                        去问数
-                      </button>
-                    </div>
-                  )}
-                  <div className="board">
-                    {work.board.map((c) => (
-                      <article className="panel stack" key={c.id}>
-                        <div className="spread">
-                          <h3>{c.name}</h3>
-                          {writable && (
-                            <button
-                              aria-label="移除卡片"
-                              className="icon-btn"
-                              onClick={() => setDelete({ path: "board/remove", id: c.id, label: c.name })}
-                            >
-                              <Trash2 />
-                            </button>
-                          )}
-                        </div>
-                        <p className="hint">
-                          {work.sources.find((s) => s.id === c.dataset)?.name} v{c.version} ·{" "}
-                          {new Date(c.created).toLocaleDateString("zh-CN")}
-                        </p>
-                        <h2>{measure(c.answer.total, c.answer.metric.unit)}</h2>
-                        {c.answer.chart === "pie" ? (
-                          <Donut answer={c.answer} />
-                        ) : (
-                          c.answer.chart !== "number" && <Plot answer={c.answer} style={c.answer.chart} small />
-                        )}
-                        <button className="btn" onClick={() => askCard(c)}>
-                          查看依据与追问
-                          <ArrowRight />
-                        </button>
-                      </article>
-                    ))}
-                  </div>
-                </section>
+                <Board
+                  work={work}
+                  writable={writable}
+                  restricted={restricted}
+                  ask={askCard}
+                  go={() => go("chat")}
+                  refresh={refresh}
+                  notify={notify}
+                  remove={(c) => setDelete({ path: "board/remove", id: c.id, label: c.name })}
+                />
               )}
             </div>
           )}
@@ -560,12 +720,27 @@ function App({ session }: { session: Session }) {
         {isChat && (
           <div className="composer-area">
             {error && (
-              <div className="recovery spread" role="alert">
-                <span>{error}</span>
-                <button className="icon-btn" aria-label="清除提示" onClick={() => report("")}>
-                  <X />
-                </button>
-              </div>
+              <Clarification
+                message={error}
+                choices={choices}
+                select={(q) => run(q)}
+                dismiss={() => report("")}
+                retry={retry.current}
+              />
+            )}
+            {!example && !running && (last || editing) && (
+              <ContextBar
+                data={source}
+                base={context}
+                editing={editing}
+                submit={run}
+                cancel={() => {
+                  edit(undefined)
+                  write("")
+                }}
+                history={thread && nodes.length > 1 ? () => open("branches") : undefined}
+                undo={thread && !editing && list.length > 1 ? () => activate(list[list.length - 2].id) : undefined}
+              />
             )}
             <form
               className="composer"
@@ -583,7 +758,7 @@ function App({ session }: { session: Session }) {
                 }
                 maxLength={240}
                 value={draft}
-                onChange={(e) => write(e.target.value)}
+                onChange={(e) => compose(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault()
@@ -602,27 +777,38 @@ function App({ session }: { session: Session }) {
                     指标字典
                   </button>
                 </div>
-                <button
-                  className="send"
-                  disabled={running}
-                  aria-label="发送"
-                  title="发送"
-                  onClick={(e) => {
-                    if (!draft.trim()) {
-                      e.preventDefault()
-                      input.current?.focus()
-                      report("请输入问题，或通过「查询条件」选择指标。")
-                    }
-                  }}
-                >
-                  {running ? <LoaderCircle className="spin" /> : <ArrowUp />}
-                </button>
+                {running ? (
+                  <button type="button" className="send" aria-label="停止" onClick={stop}>
+                    <Square size={15} fill="currentColor" />
+                  </button>
+                ) : (
+                  <button
+                    className="send"
+                    disabled={running}
+                    aria-label="发送"
+                    title="发送"
+                    onClick={(e) => {
+                      if (!draft.trim()) {
+                        e.preventDefault()
+                        input.current?.focus()
+                        report("请输入问题，或通过「查询条件」选择指标。")
+                      }
+                    }}
+                  >
+                    <ArrowUp />
+                  </button>
+                )}
               </div>
             </form>
             <p className="footnote">{retail ? "当前为模拟数据，" : ""}分析结果可在「查询依据」中核对</p>
           </div>
         )}
       </div>
+      {dialog === "branches" && (
+        <Modal title="对话分支" close={close}>
+          <Branches nodes={nodes} active={last?.id} select={activate} />
+        </Modal>
+      )}
       {dialog === "switch" && (
         <Modal title="切换数据源" close={close}>
           <div className="stack">
@@ -651,22 +837,18 @@ function App({ session }: { session: Session }) {
       )}
       {dialog === "builder" && (
         <Modal title="查询条件" close={close}>
-          <Builder
-            model={source.model}
-            plan={last?.version === data.version ? last.answer.plan : undefined}
-            submit={run}
-          />
+          <Builder model={{ ...source.model, metrics: catalog }} plan={context?.answer.plan} submit={run} />
         </Modal>
       )}
       {dialog === "metrics" && (
         <Modal title="指标字典" close={close}>
           <div className="stack">
-            {data.model.metrics.map((m) => (
+            {catalog.map((m) => (
               <button
                 key={m.id}
                 className="panel metric"
                 onClick={() => {
-                  write(draft + m.label)
+                  compose(draft + m.label)
                   close()
                   input.current?.focus()
                 }}
@@ -683,8 +865,10 @@ function App({ session }: { session: Session }) {
       {dialog === "upload" && (
         <Modal title="导入数据" close={close} wide>
           <ImportFile
+            initialFile={dropped}
             space={session.space.name}
             imported={(d) => {
+              drop(undefined)
               fresh()
               select(d)
               refresh().catch(fail)
@@ -705,8 +889,8 @@ function App({ session }: { session: Session }) {
               <Sparkles /> {work.engine ? `模型增强 · ${work.engine}` : "语义引擎"}
             </h3>
             <p>
-              每次选择一个指标，搭配时间、筛选值和一个分组，例如「近 6
-              个月销售额趋势」或「今年华东各渠道毛利润排名」。相对时间以数据中最新日期为准。
+              可以直接问「近 6
+              个月销售额趋势」「今年毛利率」或「今年各品类销售额同比增长贡献」。相对时间以数据中最新日期为准。
             </p>
             <p>
               {work.engine
@@ -718,7 +902,7 @@ function App({ session }: { session: Session }) {
               <History /> 连续追问
             </h3>
             <p>
-              用「按地区拆解」「只看华东」「订单量呢」延续当前筛选，或输入完整的新问题。对话记录仅自己可见，看板快照和数据源由空间成员共享。
+              用「按地区拆解」「只看华东」「订单量呢」延续当前筛选，或输入完整的新问题。点击条件标签可以取消单个筛选。输入「撤销」回到上一问，编辑历史问题会保留原分支。对话仅自己可见，共享看板受空间权限控制。
             </p>
             <h3>
               <Table2 /> 数据与隐私
@@ -735,14 +919,24 @@ function App({ session }: { session: Session }) {
             className="stack"
             onSubmit={(e) => {
               e.preventDefault()
-              persist(pin.item, pin.chart, String(new FormData(e.currentTarget).get("name")))
+              const form = new FormData(e.currentTarget)
+              persist(pin.item, pin.chart, String(form.get("name")), form.get("mode") === "live")
             }}
           >
             <label>
               卡片名称
               <input required name="name" maxLength={80} defaultValue={pin.item.answer.title} />
             </label>
-            <p className="hint">保存当前版本的结果与查询依据，「{session.space.name}」内的成员均可查看。</p>
+            <label>
+              保存方式
+              <select name="mode" aria-label="保存方式">
+                <option value="fixed">固定快照 · 保留当前结果</option>
+                <option value="live">动态查询 · 可刷新和订阅</option>
+              </select>
+            </label>
+            <p className="hint">
+              「{session.space.name}」内拥有完整数据权限的成员可查看。动态查询会使用新版本和更新后的相对日期。
+            </p>
             {notice && (
               <p role="status" className="hint">
                 {notice}
@@ -755,7 +949,10 @@ function App({ session }: { session: Session }) {
       {deletion && (
         <Modal title="确认移除" close={close}>
           <div className="stack">
-            <p>确定移除「{deletion.label}」？此操作无法撤销。</p>
+            <p>
+              确定移除「{deletion.label}」？{deletion.path === "board/remove" && "关联订阅和站内报告也会被移除。"}
+              此操作无法撤销。
+            </p>
             <button className="btn danger" onClick={() => remove(deletion.path, deletion.id)}>
               确认移除
             </button>

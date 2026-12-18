@@ -2,11 +2,15 @@ import { Building2, Check, Copy, LogOut, RefreshCw, UserRound } from "lucide-rea
 import { type FormEvent, useEffect, useState } from "react"
 import type { AuditEvent, Member, Role, Session } from "../shared/session"
 import { api } from "./client"
+import { AccessMatrix } from "./AccessMatrix"
+import { Recovery } from "./Recovery"
+import { TrialUsage } from "./TrialUsage"
 
 const pages = [
   { id: "account", label: "账号与空间" },
   { id: "team", label: "团队协作" },
   { id: "audit", label: "审计记录" },
+  { id: "usage", label: "用量" },
 ] as const
 const roles = { owner: "所有者", editor: "编辑者", viewer: "查看者" } satisfies Record<Role, string>
 const actions: Record<string, string> = {
@@ -111,19 +115,21 @@ export function Account({ session, onSession, tab }: Props) {
 
   return (
     <div className="stack" aria-busy={saving}>
-      <nav className="tabs" aria-label="空间设置">
-        {pages.map((item) => (
-          <button
-            type="button"
-            key={item.id}
-            aria-pressed={page === item.id}
-            className={page === item.id ? "active" : ""}
-            disabled={saving}
-            onClick={() => setView({ page: item.id })}
-          >
-            {item.label}
-          </button>
-        ))}
+      <nav className="tabs account-tabs" aria-label="空间设置">
+        {pages
+          .filter((item) => item.id !== "usage" || owner)
+          .map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              aria-pressed={page === item.id}
+              className={page === item.id ? "active" : ""}
+              disabled={saving}
+              onClick={() => setView({ page: item.id })}
+            >
+              {item.label}
+            </button>
+          ))}
       </nav>
       {error && (
         <p className="error" role="alert">
@@ -183,6 +189,8 @@ export function Account({ session, onSession, tab }: Props) {
           </button>
         </form>
       )}
+      {page === "account" && session.user.guest && login && <Recovery guest />}
+      {page === "usage" && owner && <TrialUsage />}
       {page === "account" && !session.user.guest && (
         <>
           <div className="spread panel">
@@ -195,6 +203,9 @@ export function Account({ session, onSession, tab }: Props) {
             </button>
           </div>
           <h3>切换空间</h3>
+          {session.space.restricted && (
+            <p className="hint">当前仅可查询获授权的行与列，数据源或授权版本变化后请联系空间所有者。</p>
+          )}
           {session.spaces.map((space) => (
             <div className="spread" key={space.id}>
               <div className="row">
@@ -230,6 +241,7 @@ export function Account({ session, onSession, tab }: Props) {
           >
             {team ? "管理团队协作" : "创建或加入团队"}
           </button>
+          <Recovery guest={false} />
         </>
       )}
       {page === "team" && session.user.guest && (
@@ -290,11 +302,12 @@ export function Account({ session, onSession, tab }: Props) {
                     ))}
                 </div>
               ))}
+              {owner && <AccessMatrix key={invite?.code ?? "permissions"} members={members ?? []} />}
               {owner && (
                 <div className="panel stack">
-                  <h3>邀请成员</h3>
+                  <h3>邀请成员 · 全部数据源</h3>
                   <p className="hint">
-                    成员可以查看团队数据、语义模型和看板。编辑者还能修改共享内容。对话仅本人可见。
+                    需要限制数据范围时，请在上方生成受限邀请。普通邀请可查看全部团队数据、模型和看板。
                   </p>
                   {invite ? (
                     <>

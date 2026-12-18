@@ -14,6 +14,20 @@ if (process.env.CHATBI_DB_LIMIT_MB) {
     )
 }
 const route = api(db)
+if (Bun.argv.includes("--check-migration")) {
+  db.close()
+  process.exit(0)
+}
+// Catch up at startup, then check a bounded batch on the single SQLite writer.
+function dueReports() {
+  try {
+    route.tick()
+  } catch (error) {
+    console.error("Report scheduler failed", error instanceof Error ? error.name : "unknown")
+  }
+}
+dueReports()
+setInterval(dueReports, 30000)
 const server = Bun.serve({
   hostname: process.env.CHATBI_HOST ?? "127.0.0.1",
   port: Number(process.env.PORT || 45197),

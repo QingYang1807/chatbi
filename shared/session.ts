@@ -5,6 +5,8 @@ export type Space = {
   name: string
   kind: "personal" | "team"
   role: Role
+  revision?: string
+  restricted?: boolean
 }
 
 export type Session = {
@@ -25,4 +27,26 @@ export type AuditEvent = {
   action: string
   detail: string
   at: number
+}
+
+export type PilotUsage = {
+  plan: "free" | "team" | "cancelled"
+  source: string
+  sequence: number
+  limit: number
+  used: number
+  pending: number
+  failed: number
+  remaining: number
+  period: string
+  nearLimit: boolean
+  first: number
+  firstSuccess: number
+  p50: number | null
+  p95: number | null
+  knownCosts: number
+  costMicros: number
+  correction: number
+  reuse: number
+  sandbox: boolean
 }

@@ -1,6 +1,6 @@
 {
   "name": "chatbi",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,7 +11,7 @@
     "typecheck:tsc": "tsgo --noEmit",
     "check": "bun run typecheck && biome lint server src shared tests",
     "test:unit": "cd tests && bun test",
-    "test:browser": "cd tests && node --experimental-strip-types browser.ts"
+    "test:browser": "cd tests && node --experimental-strip-types browser.ts && node --experimental-strip-types revisions-browser.ts && node --experimental-strip-types access-browser.ts"
   },
   "dependencies": {
     "react": "^19",

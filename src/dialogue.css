@@ -1,0 +1,142 @@
+.source-meta,
+.change-line {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.change-line {
+  margin-top: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.context-line,
+.lineage {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: #526481;
+  font-size: 12px;
+}
+.context-line {
+  overflow: auto;
+  scrollbar-width: none;
+  margin-bottom: 9px;
+}
+.lineage {
+  flex-wrap: wrap;
+}
+.lineage span,
+.context-line > * {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  white-space: nowrap;
+  background: #f2f5fa;
+  max-width: 100%;
+}
+.lineage span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.context-line > * {
+  flex: none;
+  max-width: none;
+}
+.context-line > span,
+.context-line .editing {
+  color: #2757ce;
+  background: #ebf1ff;
+}
+.branch-list button {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  text-align: left;
+  padding: 11px;
+  gap: 10px;
+  border-radius: 10px;
+}
+.context-line button:hover {
+  color: #234dd8;
+  background: #e4edff;
+}
+.context-line svg,
+.drill svg,
+.retry svg {
+  width: 13px;
+  height: 13px;
+}
+.context-line button[aria-label="撤销"],
+.context-line button[aria-label="对话分支"] {
+  background: transparent;
+  color: #475d82;
+}
+.resolution .row {
+  flex-wrap: wrap;
+  padding: 5px 0;
+}
+.resolution .btn {
+  padding: 4px 10px;
+  background: white;
+}
+.retry {
+  font-size: 12px;
+  padding-bottom: 6px;
+}
+.branch-list {
+  display: grid;
+  gap: 6px;
+}
+.branch-list span {
+  display: grid;
+  place-content: center;
+  border-radius: 8px;
+  background: var(--soft);
+  height: 28px;
+}
+.branch-list button[aria-current="true"],
+.branch-list button:hover {
+  background: #edf3ff;
+  color: var(--blue);
+}
+.branch-list strong {
+  overflow-wrap: anywhere;
+}
+.branch-list small {
+  color: var(--muted);
+}
+.analysis-card + .analysis-card {
+  margin-top: 14px;
+}
+.drill {
+  color: var(--blue);
+}
+.drill:hover {
+  text-decoration: underline;
+}
+.thinking {
+  overflow-wrap: anywhere;
+}
+.question .icon-btn {
+  flex: none;
+}
+@media (max-width: 1000px) {
+  .source-meta {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .context-line {
+    margin-bottom: 6px;
+  }
+  .context-line > * {
+    padding: 5px 8px;
+  }
+  .question {
+    gap: 4px;
+  }
+  .question h1 {
+    min-width: 0;
+  }
+}
