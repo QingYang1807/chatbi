@@ -1,0 +1,7 @@
+[Unit]
+Description=Daily ChatBI SQLite snapshot
+[Timer]
+OnCalendar=*-*-* 03:14:00 UTC
+Persistent=true
+[Install]
+WantedBy=timers.target

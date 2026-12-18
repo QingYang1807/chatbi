@@ -7,3 +7,11 @@ node_modules
 dist
 specs
 md/
+
+.data/
+*.sqlite*
+*.db*
+artifacts/
+.DS_Store
+.env.*
+!.env.example

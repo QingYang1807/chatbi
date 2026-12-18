@@ -1,0 +1,12 @@
+[Unit]
+Description=Back up ChatBI SQLite
+[Service]
+Type=oneshot
+User=chatbi
+Group=chatbi
+UMask=0077
+ExecStart=/usr/bin/python3 /opt/chatbi/current/ops/backup.py
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/chatbi
+ProtectHome=true

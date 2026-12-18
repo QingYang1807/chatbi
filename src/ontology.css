@@ -1,0 +1,396 @@
+.ontology {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ontology .onto-top,
+.ontology .onto-meta {
+  flex-wrap: wrap;
+}
+.ontology .tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.ontology .onto-canvas {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 30px 6%;
+  background-color: #f8faff;
+  background-image: radial-gradient(#cfd9ed 0.82px, transparent 0.95px);
+  background-size: 16px 16px;
+  display: grid;
+  gap: 22px;
+  max-height: 490px;
+  overflow: auto;
+}
+.ontology .onto-canvas > p {
+  justify-self: center;
+  text-align: center;
+  padding: 5px 10px;
+  background: #f8faff;
+}
+.ontology .onto-group {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 33%) 1fr;
+  align-items: center;
+}
+.ontology .onto-single {
+  width: min(260px, 90%);
+  margin: auto;
+}
+.ontology .onto-node {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  border: 1px solid #d5ddec;
+  border-radius: 12px;
+  padding: 16px;
+  text-align: left;
+  color: var(--ink);
+  background: white;
+  box-shadow: 0 3px 8px #24437a08;
+  width: 100%;
+  min-width: 0;
+}
+.ontology .onto-node:hover {
+  border-color: #8ca3fa;
+}
+.ontology .onto-node[aria-pressed="true"] {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px #315df517;
+}
+.ontology .onto-symbol {
+  display: grid;
+  place-items: center;
+  background: #e6f5f2;
+  color: #087c77;
+  width: 35px;
+  height: 35px;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+.ontology .onto-node[aria-pressed="true"] .onto-symbol {
+  background: #eaf0ff;
+  color: var(--blue);
+}
+.ontology .onto-node strong {
+  display: block;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.ontology .onto-node small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 4px;
+}
+.ontology .onto-links {
+  position: relative;
+  padding-left: 9%;
+}
+.ontology .onto-links::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 9%;
+  border-top: 1px solid #9bb1dd;
+}
+.ontology .onto-link {
+  display: grid;
+  grid-template-columns: 46% minmax(0, 1fr);
+  align-items: center;
+  position: relative;
+  padding-block: 8px;
+}
+.ontology .onto-link::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid #9bb1dd;
+}
+.ontology .onto-link:first-child::before {
+  top: 50%;
+}
+.ontology .onto-link:last-child::before {
+  bottom: 50%;
+}
+.ontology .onto-path {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 6px;
+}
+.ontology .onto-path::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  border-top: 1px solid #9bb1dd;
+}
+.ontology .onto-path::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 50%;
+  border-left: 6px solid #9bb1dd;
+  border-block: 4px solid transparent;
+  margin-top: -3.5px;
+}
+.ontology .onto-caption {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  background: #f8faff;
+  padding: 3px 7px;
+  z-index: 1;
+  font-size: 12px;
+  color: #4163ae;
+}
+.ontology .onto-caption small {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: #596985;
+}
+.ontology .onto-caption svg {
+  flex-shrink: 0;
+}
+.ontology .onto-fields table {
+  min-width: 570px;
+}
+.ontology .onto-fields td {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  min-width: 72px;
+}
+.ontology .onto-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 3px 8px;
+  background: var(--soft);
+  color: #495a77;
+  border-radius: 6px;
+}
+.ontology button.onto-pill {
+  border: 0;
+  color: #3056c3;
+  background: #eef3ff;
+}
+.ontology .onto-metrics,
+.ontology .onto-files,
+.ontology-form .onto-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.ontology .onto-metrics article {
+  gap: 12px;
+}
+.ontology .onto-expression {
+  display: grid;
+  gap: 6px;
+  border-radius: 9px;
+  margin-top: auto;
+  padding: 12px;
+  background: var(--soft);
+}
+.ontology .onto-expression code,
+.ontology .onto-files code {
+  font-size: 13px;
+  color: #3154b4;
+}
+.ontology .onto-files {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.ontology .onto-files button {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  color: var(--ink);
+  text-align: left;
+  min-width: 0;
+}
+.ontology .onto-files button:hover {
+  border-color: #9db3ff;
+  background: #f9fbff;
+}
+.ontology .onto-files .spread {
+  width: 100%;
+}
+.ontology .onto-yaml {
+  font:
+    13px / 1.65 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  background: var(--soft);
+  color: #2a4269;
+  min-height: 210px;
+  resize: vertical;
+  width: 100%;
+}
+.ontology .onto-upload {
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+}
+.ontology .onto-upload input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.ontology .onto-upload:focus-within {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.ontology .onto-checked {
+  border-radius: 10px;
+  background: #edf9f3;
+  padding: 14px;
+  color: #146550;
+  gap: 5px;
+}
+.ontology-form :is(select, input, textarea) {
+  min-width: 0;
+  width: 100%;
+}
+@media (max-width: 930px) {
+  .ontology .onto-canvas {
+    padding: 20px 3%;
+  }
+  .ontology .onto-node {
+    padding: 12px;
+    gap: 7px;
+  }
+  .ontology .onto-caption small {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+@media (max-width: 680px) {
+  .ontology .onto-metrics,
+  .ontology .onto-files {
+    grid-template-columns: 1fr;
+  }
+  .ontology .onto-canvas {
+    padding: 14px;
+    gap: 12px;
+  }
+  .ontology .onto-group {
+    display: block;
+  }
+  .ontology .onto-links {
+    padding-left: 6%;
+  }
+  .ontology .onto-links::before {
+    display: none;
+  }
+  .ontology .onto-link {
+    grid-template-columns: 42% minmax(0, 1fr);
+    padding: 12px 0 0;
+  }
+  .ontology .onto-link:first-child::before {
+    top: 0;
+  }
+  .ontology .onto-link:last-child::before {
+    bottom: calc(50% - 6px);
+  }
+  .ontology .onto-link .onto-symbol {
+    display: none;
+  }
+  .ontology .onto-caption {
+    padding-inline: 3px;
+    margin-left: 6px;
+  }
+  .ontology .onto-caption small {
+    flex-direction: column;
+    gap: 0;
+  }
+  .ontology .onto-caption svg {
+    transform: rotate(90deg);
+  }
+  .ontology .onto-meta .muted {
+    font-size: 12px;
+  }
+  .ontology .tabs button svg {
+    display: none;
+  }
+  .ontology .tabs button {
+    font-size: 13px;
+    padding-inline: 8px;
+  }
+  .ontology .onto-files button {
+    padding: 14px;
+  }
+}
+@media (max-width: 680px) {
+  .ontology .onto-fields table,
+  .ontology .onto-fields tbody {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .ontology .onto-fields thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .ontology .onto-fields tbody tr {
+    padding: 12px 14px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    gap: 4px 10px;
+  }
+  .ontology .onto-fields tbody tr:not(:last-child) {
+    border-bottom: 1px solid var(--line);
+  }
+  .ontology .onto-fields td {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .ontology .onto-fields td:first-child {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .ontology .onto-fields td:nth-child(2) {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .ontology .onto-fields td:nth-child(3) {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+  .ontology .onto-fields td:nth-child(4) {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+  .ontology .onto-fields td:nth-child(4)::before {
+    content: "别名　";
+  }
+  .ontology .onto-fields td:nth-child(5) {
+    grid-column: 2;
+    grid-row: 2;
+    text-align: right;
+  }
+  .ontology .onto-fields td.onto-none {
+    display: none;
+  }
+}

@@ -1,0 +1,342 @@
+import type { Database } from "bun:sqlite"
+import { z } from "zod"
+import type { AuditEvent, Member, Role, Session, Space } from "../shared/session"
+
+export type Actor = {
+  userId: string
+  spaceId: string
+  role: Role
+  guest: boolean
+}
+
+const sessionSeconds = 30 * 24 * 60 * 60
+const name = z.string().trim().min(1).max(40)
+const credentials = z.object({
+  email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
+  password: z.string().min(10).max(128),
+  name: name.optional(),
+})
+
+export function tenancy(db: Database) {
+  db.run(`
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE IF NOT EXISTS auth_users (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE,
+      password_hash TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      attempt_until INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS spaces (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('personal', 'team'))
+    );
+    CREATE TABLE IF NOT EXISTS auth_members (
+      user_id TEXT NOT NULL REFERENCES auth_users(id),
+      space_id TEXT NOT NULL REFERENCES spaces(id),
+      role TEXT NOT NULL CHECK (role IN ('owner','editor','viewer')),
+      PRIMARY KEY(user_id, space_id)
+    );
+    CREATE INDEX IF NOT EXISTS space_members ON auth_members(space_id);
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      space_id TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      FOREIGN KEY (user_id,space_id) REFERENCES auth_members(user_id,space_id)
+    );
+    CREATE TABLE IF NOT EXISTS auth_invites (
+      hash TEXT PRIMARY KEY,
+      space_id TEXT NOT NULL REFERENCES spaces(id),
+      role TEXT NOT NULL CHECK (role IN ('editor','viewer')),
+      expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS auth_events (
+      id INTEGER PRIMARY KEY,
+      space_id TEXT NOT NULL REFERENCES spaces(id),
+      user_id TEXT NOT NULL REFERENCES auth_users(id),
+      action TEXT NOT NULL,
+      detail TEXT NOT NULL,
+      at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS space_events ON auth_events(space_id,id);
+  `)
+
+  function audit(actor: Actor, action: string, detail = "") {
+    db.run("INSERT INTO auth_events(space_id,user_id,action,detail,at) VALUES(?,?,?,?,?)", [
+      actor.spaceId,
+      actor.userId,
+      action,
+      detail,
+      Date.now(),
+    ])
+  }
+
+  function lookup(hash: string) {
+    const row = db
+      .query<{ userId: string; spaceId: string; email: string | null; role: Role }, [string, number]>(`
+      SELECT s.user_id AS userId, s.space_id AS spaceId, u.email, m.role
+      FROM auth_sessions s JOIN auth_members m USING(user_id,space_id)
+      JOIN auth_users u ON u.id = s.user_id
+      WHERE s.hash = ? AND s.expires_at > ?`)
+      .get(hash, Date.now())
+    if (row) return { userId: row.userId, spaceId: row.spaceId, role: row.role, guest: row.email === null }
+  }
+
+  function requireAccess(req: Request, mode: "read" | "write" | "owner" = "read"): Actor {
+    const actor = lookup(cookieHash(req))
+    if (!actor) fail(401, "会话已过期，请刷新页面")
+    const expected = req.headers.get("X-ChatBI-Space")
+    if (expected && expected !== actor.spaceId) fail(409, "当前空间已变更，请刷新页面")
+    if (mode === "write" && actor.role === "viewer") fail(403, "当前空间只有查看权限")
+    if (mode === "owner" && actor.role !== "owner") fail(403, "仅空间所有者可执行此操作")
+    return actor
+  }
+
+  function session(userId: string, spaceId?: string): Session {
+    const user = db
+      .query<{ id: string; name: string; email: string | null }, [string]>(
+        "SELECT id,name,email FROM auth_users WHERE id = ?",
+      )
+      .get(userId)
+    const spaces = db
+      .query<Space, [string]>(`
+      SELECT s.id, s.name, s.kind, m.role FROM spaces s JOIN auth_members m ON m.space_id = s.id
+      WHERE m.user_id = ? ORDER BY s.kind, s.rowid`)
+      .all(userId)
+    const space = spaces.find((s) => (spaceId ? s.id === spaceId : s.kind === "personal"))
+    if (!user || !space) fail(403, "无权访问该空间")
+    return { user: { ...user, guest: user.email === null }, space, spaces }
+  }
+
+  function createSpace(userId: string, label: string, kind: Space["kind"]) {
+    const id = crypto.randomUUID()
+    db.run("INSERT INTO spaces(id,name,kind) VALUES (?,?,?)", [id, label, kind])
+    db.run("INSERT INTO auth_members(user_id,space_id,role) VALUES(?,?,'owner')", [userId, id])
+    return id
+  }
+
+  // Rotate on registration, login and logout. Only a fresh guest gets a new personal space.
+  function rotate(req: Request, userId?: string) {
+    const id = userId ?? crypto.randomUUID()
+    if (!userId) {
+      db.run("INSERT INTO auth_users(id,name) VALUES(?, '访客')", [id])
+      createSpace(id, "个人空间", "personal")
+    }
+    const data = session(id)
+    const token = crypto.randomUUID()
+    const secure = isSecure(req)
+    const cookie = new Bun.Cookie(cookieName(req), token, {
+      secure,
+      httpOnly: true,
+      sameSite: "strict",
+      maxAge: sessionSeconds,
+      path: "/",
+    })
+    db.run("DELETE FROM auth_sessions WHERE hash = ?", [cookieHash(req)])
+    db.run("INSERT INTO auth_sessions(hash,user_id,space_id,expires_at) VALUES(?,?,?,?)", [
+      Bun.SHA256.hash(token, "hex"),
+      id,
+      data.space.id,
+      Date.now() + sessionSeconds * 1000,
+    ])
+    return json(data, cookie.toString())
+  }
+
+  async function authenticate(req: Request, input: unknown, register: boolean) {
+    const parsed = credentials.safeParse(input)
+    if (!parsed.success) fail(400, "请使用有效邮箱、10 至 128 位密码和不超过 40 字的昵称")
+    const data = parsed.data
+    const actor = requireAccess(req)
+    if (!actor.guest) fail(409, "请先退出当前账号")
+    if (register) {
+      const hash = await Bun.password.hash(data.password, {
+        algorithm: "argon2id",
+        memoryCost: 19456,
+        timeCost: 2,
+      })
+      return db.transaction(() => {
+        const update = db.run(
+          `
+          UPDATE OR IGNORE auth_users SET name = ?, email = ?, password_hash = ?
+          WHERE id = ? AND email IS NULL`,
+          [data.name ?? data.email.split("@")[0].slice(0, 40), data.email, hash, actor.userId],
+        )
+        if (!update.changes) fail(409, "邮箱已注册，请登录")
+        audit(actor, "注册账号")
+        return rotate(req, actor.userId)
+      })()
+    }
+
+    // Reserve an attempt before the asynchronous password check so requests share one budget.
+    const now = Date.now()
+    const account = db
+      .query<{ id: string; password_hash: string }, [number, number, number, string, number]>(`
+      UPDATE auth_users SET
+        attempts = CASE WHEN attempt_until <= ? THEN 1 ELSE attempts+1 END,
+        attempt_until = CASE WHEN attempt_until <= ? THEN ? ELSE attempt_until END
+      WHERE email = ? AND (attempts < 8 OR attempt_until <= ?)
+      RETURNING id, password_hash`)
+      .get(now, now, now + 600000, data.email, now)
+    if (!account && db.query("SELECT 1 FROM auth_users WHERE email = ?").get(data.email))
+      fail(429, "尝试次数过多，请稍后再试")
+    if (!account || !(await Bun.password.verify(data.password, account.password_hash)))
+      fail(401, "邮箱或密码不正确")
+    return db.transaction(() => {
+      db.run("UPDATE auth_users SET attempts = 0, attempt_until = 0 WHERE id = ?", [account.id])
+      const res = rotate(req, account.id)
+      const space = session(account.id).space
+      audit({ userId: account.id, spaceId: space.id, role: space.role, guest: false }, "登录")
+      return res
+    })()
+  }
+
+  function members(actor: Actor) {
+    return json({
+      members: db
+        .query<Member, [string]>(`
+      SELECT u.id,u.name,m.role FROM auth_members m JOIN auth_users u ON m.user_id = u.id
+      WHERE m.space_id = ? ORDER BY m.rowid`)
+        .all(actor.spaceId),
+    })
+  }
+
+  function switchSpace(req: Request, actor: Actor, id: string, action: string) {
+    const data = session(actor.userId, id)
+    db.run("UPDATE auth_sessions SET space_id = ? WHERE hash = ?", [id, cookieHash(req)])
+    audit({ ...actor, spaceId: id, role: data.space.role }, action)
+    return json(data)
+  }
+
+  function change(req: Request, path: string, data: Record<string, unknown>) {
+    const actor = requireAccess(req)
+    if (path === "/api/auth/logout") {
+      audit(actor, "退出登录")
+      return rotate(req)
+    }
+    if (actor.guest) fail(403, "注册后可使用团队空间")
+    if (path === "/api/spaces/create") {
+      const label = name.safeParse(data.name)
+      if (!label.success) fail(400, "请填写 1 至 40 字的空间名称")
+      return switchSpace(req, actor, createSpace(actor.userId, label.data, "team"), "创建团队空间")
+    }
+    if (path === "/api/spaces/switch") {
+      if (typeof data.id !== "string" || !data.id) fail(400, "请选择空间")
+      return switchSpace(req, actor, data.id, "切换空间")
+    }
+    if (path === "/api/spaces/join") {
+      if (typeof data.code !== "string") fail(400, "请填写邀请码")
+      const invite = db
+        .query<{ space_id: string; role: Role }, [string, number]>(`
+        DELETE FROM auth_invites WHERE hash = ? AND expires_at > ? RETURNING space_id,role
+      `)
+        .get(Bun.SHA256.hash(data.code.trim(), "hex"), Date.now())
+      if (!invite) fail(400, "邀请码已使用、过期或无效")
+      const added = db.run("INSERT OR IGNORE INTO auth_members(user_id,space_id,role) VALUES(?,?,?)", [
+        actor.userId,
+        invite.space_id,
+        invite.role,
+      ])
+      if (!added.changes) fail(409, "你已加入该空间")
+      return switchSpace(req, actor, invite.space_id, "加入团队空间")
+    }
+    if (actor.role !== "owner" || session(actor.userId, actor.spaceId).space.kind !== "team")
+      fail(403, "仅团队空间所有者可管理成员")
+    if (path === "/api/spaces/invite") {
+      if (data.role !== "editor" && data.role !== "viewer") fail(400, "请选择编辑或查看权限")
+      const code = crypto.randomUUID()
+      const expiresAt = Date.now() + 24 * 60 * 60 * 1000
+      db.run("INSERT INTO auth_invites(hash,space_id,role,expires_at) VALUES(?,?,?,?)", [
+        Bun.SHA256.hash(code, "hex"),
+        actor.spaceId,
+        data.role,
+        expiresAt,
+      ])
+      audit(actor, "生成邀请码", data.role === "editor" ? "编辑者" : "查看者")
+      return json({ code, expiresAt })
+    }
+    if (path === "/api/spaces/remove") {
+      if (typeof data.id !== "string" || data.id === actor.userId) fail(403, "不能移除空间所有者")
+      // Return all the member's active devices to their own personal space before revocation.
+      const personal = session(data.id).space
+      db.run("UPDATE auth_sessions SET space_id = ? WHERE user_id = ? AND space_id = ?", [
+        personal.id,
+        data.id,
+        actor.spaceId,
+      ])
+      const removed = db
+        .query<{ name: string }, [string, string]>(`
+        DELETE FROM auth_members WHERE user_id = ? AND space_id = ?
+        RETURNING (SELECT name FROM auth_users WHERE id = user_id) AS name
+      `)
+        .get(data.id, actor.spaceId)
+      if (!removed) fail(403, "无权访问该空间")
+      audit(actor, "移除成员", removed.name)
+      return members(actor)
+    }
+    fail(404, "接口不存在")
+  }
+
+  async function handle(req: Request): Promise<Response | undefined> {
+    const path = new URL(req.url).pathname
+    if (!path.startsWith("/api/auth/") && !path.startsWith("/api/spaces/")) return
+    if (req.method === "GET" && path === "/api/auth/session") {
+      const actor = lookup(cookieHash(req))
+      if (actor) return json(session(actor.userId, actor.spaceId))
+      return db.transaction(() => rotate(req))()
+    }
+    if (req.method === "GET" && path === "/api/spaces/members") return members(requireAccess(req))
+    if (req.method === "GET" && path === "/api/spaces/audit") {
+      const actor = requireAccess(req, "owner")
+      return json({
+        events: db
+          .query<AuditEvent, [string]>(`
+        SELECT e.id, u.name, e.action, e.detail, e.at FROM auth_events e JOIN auth_users u ON u.id = e.user_id
+        WHERE e.space_id = ? ORDER BY e.id DESC LIMIT 100`)
+          .all(actor.spaceId),
+      })
+    }
+    if (req.method !== "POST") fail(405, "该接口仅支持 POST")
+    const data = await readBody(req)
+    if (path === "/api/auth/register" || path === "/api/auth/login")
+      return authenticate(req, data, path === "/api/auth/register")
+    return db.transaction(() => change(req, path, data))()
+  }
+
+  return { handle, require: requireAccess, audit }
+}
+
+function isSecure(req: Request) {
+  return req.url.startsWith("https:") || Bun.env.CHATBI_SECURE_COOKIE === "1"
+}
+
+function cookieName(req: Request) {
+  return isSecure(req) ? "__Host-chatbi" : "chatbi"
+}
+
+function cookieHash(req: Request) {
+  const value = new Bun.CookieMap(req.headers.get("cookie") ?? "").get(cookieName(req)) ?? ""
+  return Bun.SHA256.hash(value, "hex")
+}
+
+async function readBody(req: Request) {
+  if (!req.headers.get("content-type")?.toLowerCase().startsWith("application/json")) fail(415, "请使用 JSON 请求")
+  if (Number(req.headers.get("content-length")) > 4096) fail(413, "请求内容过长")
+  const bytes = await req.bytes()
+  if (bytes.length > 4096) fail(413, "请求内容过长")
+  const data: unknown = await new Response(bytes).json().catch(() => null)
+  if (!data || typeof data !== "object" || Array.isArray(data)) fail(400, "请求格式错误")
+  return data as Record<string, unknown>
+}
+
+function json(data: unknown, cookie?: string) {
+  const headers = new Headers({ "Cache-Control": "no-store" })
+  if (cookie) headers.set("Set-Cookie", cookie)
+  return Response.json(data, { headers })
+}
+
+function fail(status: number, error: string): never {
+  throw Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } })
+}
