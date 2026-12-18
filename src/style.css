@@ -45,20 +45,11 @@ button {
     color 0.15s,
     border-color 0.15s;
 }
-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
 button svg {
   width: 17px;
   height: 17px;
   flex-shrink: 0;
   stroke-width: 1.85;
-}
-button:focus-visible,
-a:focus-visible {
-  outline: 3px solid #97b4ff;
-  outline-offset: 2px;
 }
 h1,
 h2,
@@ -166,24 +157,12 @@ h3 {
   line-height: 1.5;
   font-size: 13px;
 }
-.btn:not(:disabled):hover,
-.icon-btn:hover,
-.subtle:hover {
-  background: #f1f4fb;
-  color: var(--blue);
-}
 .btn.primary,
 .new,
 .send {
   background: var(--blue);
   color: #fff;
   border-color: transparent;
-}
-.btn.primary:not(:disabled):hover,
-.new:hover,
-.send:hover {
-  background: #244de2;
-  color: #fff;
 }
 .icon-btn {
   width: 31px;
@@ -197,6 +176,21 @@ h3 {
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 14px;
+  min-width: 0;
+}
+aside nav button,
+.side-end > button,
+.sample,
+.past > button:where(:first-child) {
+  justify-content: flex-start;
+  padding: 0 14px;
+  gap: 12px;
+  width: 100%;
+  height: 41px;
+  border-radius: 9px;
+  color: #424e64;
+  font-size: 14px;
+  font-weight: 500;
   min-width: 0;
 }
 .tabs {
@@ -251,9 +245,6 @@ th {
   top: 0;
   font-weight: 500;
 }
-tr:last-child td {
-  border-bottom: none;
-}
 tbody tr:hover {
   background: #f7faff;
 }
@@ -283,10 +274,6 @@ aside {
   letter-spacing: -1px;
   gap: 10px;
 }
-.brand-line .icon-btn svg {
-  width: 19px;
-  height: 19px;
-}
 .new {
   height: 41px;
   border-radius: 10px;
@@ -295,6 +282,10 @@ aside {
   gap: 7px;
   flex-shrink: 0;
   box-shadow: 0 2px 5px #3450db20;
+}
+aside nav button > svg {
+  width: 18px;
+  height: 18px;
 }
 .new svg {
   width: 19px;
@@ -306,39 +297,10 @@ aside nav {
   padding: 22px 0 20px;
   border-bottom: 1px solid var(--line);
 }
-aside nav button,
-.side-end > button,
-.sample,
-.past > button:first-child {
-  justify-content: flex-start;
-  padding: 0 14px;
-  gap: 12px;
-  width: 100%;
-  height: 41px;
-  border-radius: 9px;
-  color: #424e64;
-  font-size: 14px;
-  font-weight: 500;
-  min-width: 0;
-}
-aside button:hover,
-.past:hover {
-  background: #eaedf5;
-}
 aside .brand:hover {
   background: transparent;
 }
-aside nav button > svg,
-.side-end > button > svg {
-  width: 18px;
-  height: 18px;
-}
-aside nav button[aria-current="page"] {
-  color: #2655e9;
-  background: #e6edff;
-  font-weight: 600;
-}
-aside nav button small {
+aside nav :where(button) small {
   margin-left: auto;
 }
 .sidebar-list {
@@ -362,7 +324,7 @@ aside nav button small {
   width: 20px;
 }
 .sample,
-.past > button:first-child {
+.past > button:where(:first-child) {
   font-size: 13px;
   font-weight: 400;
   color: #526079;
@@ -371,7 +333,6 @@ aside nav button small {
   height: 37px;
 }
 .sample svg,
-.past > button:first-child svg,
 .sidebar-heading svg {
   width: 15px;
   height: 15px;
@@ -381,14 +342,20 @@ aside nav button small {
 .past {
   border-radius: 8px;
 }
-.current,
-.current > button:first-child {
-  background: #eef2f9;
-  color: #263650;
-}
 .past {
   display: flex;
   align-items: center;
+}
+aside nav small,
+.dataset small,
+.choose small,
+.source-grid small {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #edf2ff;
+  color: #3e62c6;
+  white-space: nowrap;
+  font-size: 11px;
 }
 .past span,
 .dataset > span,
@@ -406,8 +373,8 @@ aside nav button small {
   opacity: 0;
   width: 26px;
 }
-.past:hover .trash,
-.trash:focus {
+.trash:focus,
+.past:hover .trash {
   opacity: 1;
 }
 .side-end {
@@ -426,12 +393,6 @@ aside nav button small {
   height: auto;
   margin-top: 13px;
   text-align: left;
-}
-.account > span:nth-child(2) {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
 }
 .account b {
   font-size: 13px;
@@ -494,24 +455,6 @@ header .heading {
   gap: 8px;
   color: #404c62;
   min-width: 0;
-}
-.dataset > svg:first-child {
-  color: #6c7c9c;
-  width: 16px;
-}
-.dataset > svg:last-child {
-  width: 14px;
-}
-.dataset small,
-.choose small,
-.source-grid small,
-aside nav small {
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: #edf2ff;
-  color: #3e62c6;
-  white-space: nowrap;
-  font-size: 11px;
 }
 .engine {
   font-size: 12.5px;
@@ -654,12 +597,9 @@ main {
 .view-tabs button {
   position: relative;
 }
-.view-tabs button.selected,
-.view-tabs button:hover,
-.pin:hover,
-.engine:hover,
-.dataset:hover {
-  color: var(--blue);
+.pin {
+  color: #334157;
+  gap: 5px;
 }
 .view-tabs button.selected:after {
   content: "";
@@ -682,10 +622,6 @@ main {
   margin: 0 8px;
   height: 14px;
 }
-.pin {
-  color: #334157;
-  gap: 5px;
-}
 .pin svg {
   width: 17px;
   height: 17px;
@@ -703,11 +639,6 @@ main {
 }
 .plot-title h3 {
   font-size: 16px;
-}
-.plot-title h3 span {
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--muted);
 }
 .range {
   font-size: 12px;
@@ -831,6 +762,9 @@ main {
 .details td {
   text-align: right;
 }
+tr:last-child td {
+  border-bottom: none;
+}
 .details th:first-child,
 .details td:first-child {
   text-align: left;
@@ -874,14 +808,6 @@ main {
 .follow svg {
   width: 14px;
   color: #8290a8;
-}
-.follow button:hover,
-.welcome-options button:hover,
-.metric:hover,
-.source-grid .selected {
-  background: #f6f9ff;
-  border-color: #baccff;
-  color: #2955d8;
 }
 .thinking {
   color: var(--blue);
@@ -987,12 +913,6 @@ main {
   text-align: left;
   justify-content: flex-start;
   overflow-wrap: anywhere;
-}
-.welcome-options button > svg:first-child {
-  color: var(--blue);
-}
-.welcome-options button > svg:last-child {
-  margin-left: auto;
 }
 .empty > svg {
   color: var(--blue);
@@ -1107,6 +1027,97 @@ dialog::backdrop,
   white-space: normal;
   min-height: 44px;
   overflow-wrap: anywhere;
+}
+
+/* Interactive states follow the base button and navigation styles. */
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid #97b4ff;
+  outline-offset: 2px;
+}
+aside button:hover,
+.past:hover {
+  background: #eaedf5;
+}
+aside nav button[aria-current="page"] {
+  color: #2655e9;
+  background: #e6edff;
+  font-weight: 600;
+}
+.view-tabs button.selected,
+.view-tabs button:hover,
+.pin:hover,
+.engine:hover,
+.dataset:hover {
+  color: var(--blue);
+}
+.btn:not(:disabled):hover,
+.icon-btn:hover,
+.subtle:hover {
+  background: #f1f4fb;
+  color: var(--blue);
+}
+.btn.primary:not(:disabled):hover,
+.new:hover,
+.send:hover {
+  background: #244de2;
+  color: #fff;
+}
+.follow button:hover,
+.welcome-options button:hover,
+.metric:hover,
+.source-grid .selected {
+  background: #f6f9ff;
+  border-color: #baccff;
+  color: #2955d8;
+}
+.current,
+.current > button:first-child {
+  background: #eef2f9;
+  color: #263650;
+}
+
+/* Component-specific sizing follows the shared label and icon rules. */
+.plot-title h3 span {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.account > span:nth-child(2) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.side-end > button > svg {
+  width: 18px;
+  height: 18px;
+}
+.brand-line .icon-btn svg {
+  width: 19px;
+  height: 19px;
+}
+.dataset > svg:first-child {
+  color: #6c7c9c;
+  width: 16px;
+}
+.dataset > svg:last-child {
+  width: 14px;
+}
+.past > button:first-child svg {
+  width: 15px;
+  height: 15px;
+  color: #8491a7;
+}
+.welcome-options button > svg:first-child {
+  color: var(--blue);
+}
+.welcome-options button > svg:last-child {
+  margin-left: auto;
 }
 .spin {
   animation: spin 1s linear infinite;

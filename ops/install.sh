@@ -25,12 +25,12 @@ rollback(){
   for f in "$site" /etc/systemd/system/chatbi{.service,-backup.service,-backup.timer}; do
     if [[ -f "$backup/${f##*/}" ]]; then cp -p "$backup/${f##*/}" "$f"; else rm -f "$f"; fi
   done
-  if [[ -x "$old/chatbi" && "$old" != "$root/current" ]]; then
+  if [[ -f "$backup/chatbi.service" && -x "$old/chatbi" && "$old" != "$root/current" ]]; then
     ln -sfn "$old" "$root/current"
     systemctl daemon-reload
     systemctl restart chatbi
   else
-    systemctl stop chatbi chatbi-backup.timer
+    systemctl stop chatbi chatbi-backup.timer 2>/dev/null || true
     systemctl daemon-reload
   fi
   nginx -t && systemctl reload nginx
@@ -46,7 +46,17 @@ systemctl daemon-reload
 systemctl restart chatbi
 curl -sf --retry 8 --retry-all-errors --retry-delay 1 http://127.0.0.1:45197/healthz | grep -q '"ok"'
 systemctl reload nginx
-curl -sfk --resolve chatbi.qingyang.ai:443:127.0.0.1 https://chatbi.qingyang.ai/ | grep -q 'ChatBI · 智能问数'
+# The previous Nginx workers can serve requests briefly during a reload.
+check_site(){
+  for attempt in {1..12}; do
+    if curl -sfk --max-time 5 --resolve chatbi.qingyang.ai:443:127.0.0.1 https://chatbi.qingyang.ai/ | grep -q 'ChatBI · 智能问数'; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+check_site
 systemctl enable chatbi
 systemctl enable --now chatbi-backup.timer
 trap - ERR
