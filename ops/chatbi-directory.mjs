@@ -34,7 +34,25 @@ async function parse(req) {
   const query = input?.query
   if (typeof query !== "string" || !query.trim() || query.length > 300 || /[\r\n@]|https?:\/\//i.test(query))
     return
-  const payload = { kind: "sources", query, filters: {}, limit: 5, exclude: [], sourceUrls: [] }
+  const allowed = ["行业协会", "展会名录", "经销商网络", "行业目录", "采购公告", "贸易数据"]
+  const categories = input?.filters?.["来源类型"]
+  if (
+    categories !== undefined &&
+    (!Array.isArray(categories) ||
+      !categories.length ||
+      categories.length > allowed.length ||
+      categories.some((value) => !allowed.includes(value)) ||
+      new Set(categories).size !== categories.length)
+  )
+    return
+  const payload = {
+    kind: "sources",
+    query,
+    filters: categories ? { 来源类型: categories } : {},
+    limit: 5,
+    exclude: [],
+    sourceUrls: [],
+  }
   if (isDeepStrictEqual(input, payload)) return JSON.stringify(payload)
 }
 

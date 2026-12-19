@@ -263,3 +263,20 @@ test("联网名录按空间授权、限制模式、保存可复核的快照，�
     }
   }
 })
+
+test("协会会员诉求不能以展会名录代答，传给 TradeScope 指定类别", async () => {
+  const expo = { ...source, category: "展会名录", url: "https://expo.example/exhibitors" }
+  await using endpoint = worker(async (req) => {
+    expect((await req.json()).filters).toEqual({ 来源类型: ["行业协会"] })
+    return event(
+      { progress: { type: "open", links: [{ url: source.url }, { url: expo.url }] } },
+      { result: { sources: [source, expo] } },
+    )
+  })
+  const found = await discoverDirectory(
+    "找德国木工设备行业协会的公开会员名录",
+    AbortSignal.timeout(3000),
+    endpoint.path,
+  )
+  expect(found.sources.map((s) => s.category)).toEqual(["行业协会"])
+})

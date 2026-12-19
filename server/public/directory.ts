@@ -17,10 +17,23 @@ export function directoryIntent(q: string) {
 }
 
 const text = z.string().trim().min(1).max(600)
+const categories = z.enum(["行业协会", "展会名录", "经销商网络", "行业目录", "采购公告", "贸易数据", "其他"])
+const explicitCategories = [
+  { label: categories.enum.行业协会, match: /协会.{0,8}会员|商会.{0,8}会员|行业协会(?:的)?(?:公开)?名录/ },
+  {
+    label: categories.enum.展会名录,
+    match: /展会(?:名录|目录|名单)|展(?:览会|商).{0,6}(?:名单|名录|目录)|参展商/,
+  },
+  { label: categories.enum.经销商网络, match: /经销(?:商)?网络|官方经销商|授权经销商/ },
+  { label: categories.enum.行业目录, match: /行业目录|黄页/ },
+  { label: categories.enum.采购公告, match: /采购公告|招标公告/ },
+  { label: categories.enum.贸易数据, match: /贸易数据|进口记录|出口记录/ },
+]
+
 const entry = z.object({
   title: text.max(160),
   url: z.string(),
-  category: z.enum(["行业协会", "展会名录", "经销商网络", "行业目录", "采购公告", "贸易数据", "其他"]),
+  category: categories,
   market: text.max(160),
   reason: text,
   example: text,
@@ -49,12 +62,16 @@ export async function discoverDirectory(q: string, signal: AbortSignal, socket: 
   if (!socket.startsWith("/")) throw new Error("未配置名录发现服务。")
   requireDirectoryQuery(q)
   const timeout = AbortSignal.timeout(70000)
-  const sources = await search(q, AbortSignal.any([signal, timeout]), socket).catch(() => {
+  const wanted = explicitCategories.filter((type) => type.match.test(q)).map((type) => type.label)
+  const sources = await search(q, wanted, AbortSignal.any([signal, timeout]), socket).catch(() => {
     signal.throwIfAborted()
     if (timeout.aborted) throw new Error("名录发现超时，请缩小市场或品类范围后重试。")
     throw new Error("名录发现服务暂不可用或未返回可核验的结果。")
   })
-  if (!sources.length) throw new Error("没有找到可核对的公开名录入口。请更换市场或品类后重试。")
+  if (!sources.length)
+    throw new Error(
+      `没有找到可核对的${wanted.length ? wanted.join("或") : "公开名录"}入口。请更换市场、来源类型或品类后重试。`,
+    )
   const breakdown = entry.shape.category.options.flatMap((key) => {
     const count = sources.filter((s) => s.category === key).length
     return count ? [`${key} ${count} 个`] : []
@@ -77,7 +94,7 @@ export async function discoverDirectory(q: string, signal: AbortSignal, socket: 
   }
 }
 
-async function search(query: string, signal: AbortSignal, socket: string) {
+async function search(query: string, wanted: z.infer<typeof categories>[], signal: AbortSignal, socket: string) {
   // Only the stateless worker is used. TradeScope's web API includes unrelated jobs and bookmarks.
   const response = await fetch("http://localhost/mine", {
     unix: socket,
@@ -86,7 +103,14 @@ async function search(query: string, signal: AbortSignal, socket: string) {
     keepalive: false,
     signal,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ kind: "sources", query, filters: {}, limit: 5, exclude: [], sourceUrls: [] }),
+    body: JSON.stringify({
+      kind: "sources",
+      query,
+      filters: wanted.length ? { 来源类型: wanted } : {},
+      limit: 5,
+      exclude: [],
+      sourceUrls: [],
+    }),
   })
   if (
     !response.ok ||
@@ -121,7 +145,7 @@ async function search(query: string, signal: AbortSignal, socket: string) {
   const seen = new Set<string>()
   return last.result.sources.flatMap((row) => {
     const parsed = entry.safeParse(row)
-    if (!parsed.success) return []
+    if (!parsed.success || (wanted.length && !wanted.includes(parsed.data.category))) return []
     const item = parsed.data
     const url = reference(item.url)
     if (!url || !opened.has(url) || seen.has(url)) return []

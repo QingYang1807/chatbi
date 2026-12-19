@@ -30,11 +30,15 @@ const result = await call<Result>("ask", {
   id: "retail",
   version: 1,
   mode: "web",
-  question: "找美国木工设备行业协会的公开会员名录，例如 AWFS 会员目录",
+  question: Bun.argv.includes("--exhibitors")
+    ? "找美国木工设备展会名录，例如 IWF 的公开展商名单"
+    : "找美国木工设备行业协会的公开会员名录，例如 AWFS 会员目录",
 })
 const answer = result.item.answer
 assert.equal(answer.publicData?.query.provider, "tradescope")
 assert(answer.publicData.sources.length > 0)
+const category = Bun.argv.includes("--exhibitors") ? "展会名录" : "行业协会"
+assert(answer.publicData.sources.every((s) => s.category === category))
 assert(answer.publicData.sources.every((s) => s.url.startsWith("https://") && !!s.note && !!s.category))
 const data = await call<Dataset>("public-save", { thread: result.thread, entry: result.item.id })
 assert.equal(Object.values(data.counts)[0], answer.publicData.sources.length)

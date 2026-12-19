@@ -70,6 +70,8 @@ test("ChatBI 专属转发仅允许固定名录参数和路径，隔离两端请�
         { limit: 20 },
         { seeds: [] },
         { filters: { a: [] } },
+        { filters: { 来源类型: ["未定义类别"] } },
+        { filters: { 来源类型: ["行业协会", "行业协会"] } },
         { exclude: ["https://directory.example/"] },
         { sourceUrls: ["https://directory.example/"] },
         { query: "   " },
@@ -87,6 +89,9 @@ test("ChatBI 专属转发仅允许固定名录参数和路径，隔离两端请�
       assert.equal(result.body, lines)
       assert.equal(result.headers["content-type"], ndjson)
       assert.equal(result.headers["x-test"], undefined)
+      const classified = { ...payload, filters: { 来源类型: ["行业协会"] } }
+      assert.equal((await send(classified)).status, 200)
+      assert.deepEqual(visits.at(-1)?.[3], classified)
     },
   )
 })
