@@ -20,6 +20,8 @@ import { execute, planSchema, QueryClarification } from "./query"
 import { schedules } from "./schedule"
 import { savedQueries } from "./saved-query"
 import { conversations } from "./conversation"
+import { publicSnapshot } from "./public/snapshot"
+import { configureSearch, searchAccess } from "./public/policy"
 import { seed } from "./seed"
 
 const id = z.string().min(1).max(60)
@@ -27,7 +29,7 @@ const title = z.string().trim().min(1).max(240)
 const target = z.object({ id, version: z.number().int().positive() })
 const query = target.extend({
   question: z.string().trim().min(1).max(4000),
-  mode: z.enum(["auto", "data", "chat", "insight"]).optional(),
+  mode: z.enum(["auto", "data", "chat", "insight", "web"]).optional(),
   provider: z.enum(["api", "codex"]).optional(),
   thread: id.nullish(),
   previous: planSchema.optional(),
@@ -87,6 +89,7 @@ export function api(db: Database) {
   `)
   const rev = revisions(db)
   configureBudgets(db)
+  configureSearch(db)
   const policyAdmin = modelPolicy(db, auth.audit)
   const meter = usage(db, auth.audit)
   const history = conversations(db)
@@ -176,6 +179,7 @@ export function api(db: Database) {
         const enabled = local || budgetUsage(space, db).limits.allowRemote ? providers() : []
         return json({
           providers: enabled,
+          ...searchAccess(db, actor),
           sources: !restricted
             ? sources
             : sources
@@ -216,8 +220,18 @@ export function api(db: Database) {
       if (!proof) throw fail("请询问指标口径或实体关系。")
       return json(proof)
     }
+    if (path === "public-policy") {
+      if (!searchAccess(db, actor).canEnableSearch) throw fail("仅可由空间所有者在部署许可内管理联网问数。", 403)
+      const input = z.strictObject({ enabled: z.boolean() }).parse(body)
+      db.transaction(() => {
+        db.run("INSERT OR REPLACE INTO public_policy VALUES (?,?)", [space, Number(input.enabled)])
+        auth.audit(actor, input.enabled ? "开启联网问数" : "关闭联网问数")
+      })()
+      return json(searchAccess(db, actor))
+    }
     if (path === "ask") {
       const input = query.parse(body)
+      if (input.mode === "web" && (input.preview || input.plan)) throw fail("联网问数请直接输入问题。")
       const data = scoped(input.id, input.version)
       const thread = input.thread ? threadFor(input.thread) : null
       if (thread && thread.dataset !== data.id) throw fail("请在当前数据源新建对话。")
@@ -251,7 +265,7 @@ export function api(db: Database) {
         samples.some((s) => s.question === input.question)
       const receipt = demo ? undefined : meter.reserve(actor, request)
       try {
-        const carry: Entry | undefined =
+        const previewCarry: Entry | undefined =
           !thread && input.startQuestion && previous && !input.preview
             ? {
                 id: crypto.randomUUID(),
@@ -263,7 +277,7 @@ export function api(db: Database) {
                 version: data.version,
               }
             : undefined
-        const ancestors: Entry[] = carry ? [carry] : []
+        const ancestors: Entry[] = previewCarry ? [previewCarry] : []
         if (thread && parent) {
           for (
             let node: Entry | undefined = parent;
@@ -277,10 +291,13 @@ export function api(db: Database) {
           model: data.model,
           previous,
           history: ancestors,
+          access: searchAccess(db, actor),
+          sampleData: data.model === example,
           space,
           db,
           signal: req.signal,
         })
+        const carry = answer.publicData ? undefined : previewCarry
         if (
           Buffer.byteLength(JSON.stringify(answer)) > 256000 ||
           (carry && Buffer.byteLength(JSON.stringify(carry)) > 256000)
@@ -298,6 +315,14 @@ export function api(db: Database) {
         const current = auth.require(req)
         if (current.spaceId !== space || current.userId !== user || acl.revision(current) !== revision)
           throw fail("当前空间已变更，请刷新页面。", 409)
+        if (answer.publicData) {
+          const allowed = searchAccess(db, current)
+          if (
+            !allowed.publicSearch ||
+            (answer.publicData.query.provider === "tradescope" && !allowed.directorySearch)
+          )
+            throw fail("此空间联网权限已变更。", 403)
+        }
         if (req.signal.aborted) throw fail("查询已取消。", 499)
         if (thread) threadFor(thread.id)
         load(space, data.id, data.version)
@@ -328,7 +353,9 @@ export function api(db: Database) {
           if (input.requestId)
             db.run("INSERT INTO query_receipts VALUES (?,?,?,?,?)", [space, user, request, fingerprint, item.id])
           receipt?.finish(true, charge)
-          auth.audit(actor, "query.run", `${data.model.name} · ${answer.metric.label}`)
+          if (answer.publicData)
+            auth.audit(actor, "query.public", `${answer.publicData.query.provider} · ${answer.metric.label}`)
+          else auth.audit(actor, "query.run", `${data.model.name} · ${answer.metric.label}`)
         })()
         return json({ thread: threadId, item, carry })
       } finally {
@@ -375,6 +402,17 @@ export function api(db: Database) {
         auth.audit(actor, action, `${model.name} · v${version}`)
       })()
       return json(preview({ id: dataset, model, version, updated: now }))
+    }
+    if (path === "public-save") {
+      if (restricted) throw fail("当前角色不可向工作区保存数据源。", 403)
+      const ref = z.strictObject({ thread: id, entry: id }).parse(body)
+      const record = history.find(threadFor(ref.thread).id, ref.entry)
+      const data = record?.answer.publicData
+      if (!data || !record) throw fail("请选择本人的联网问数结果。")
+      const key = `public-${record.id}`
+      if (db.query("SELECT 1 FROM sources WHERE space=? AND id=?").get(space, key))
+        return json(preview(load(space, key)))
+      return save(publicSnapshot(data), key, 1, "dataset.public")
     }
     if (path === "import") {
       const model = fromSheet(sheetSchema.parse(body))

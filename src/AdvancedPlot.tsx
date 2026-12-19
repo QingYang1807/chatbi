@@ -13,7 +13,7 @@ import { CanvasRenderer } from "echarts/renderers"
 import { ImageDown } from "lucide-react"
 import type { Answer } from "../shared/model"
 import { labels, type Kind } from "../shared/visual"
-import { numeric, compareName } from "./client"
+import { numeric, compareName, publicTimeline } from "./client"
 use([
   CanvasRenderer,
   BarChart,
@@ -86,6 +86,48 @@ function configuration(a: Answer, kind: Kind, compact: boolean) {
     xAxis: category,
     yAxis: value,
     dataZoom: xZoom,
+  }
+  if (a.publicData) {
+    const timeline = publicTimeline(a.publicData)
+    const trend = kind === "multiLine"
+    const unit = a.publicData.query.unit
+    const axis = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumSignificantDigits: 5 })
+    const detail = new Intl.NumberFormat("zh-CN", { maximumSignificantDigits: 8 })
+    const indexed = unit.startsWith("指数（")
+    const dense = timeline.dates.length > 60
+    return {
+      ...common,
+      grid: { ...common.grid, left: 0, right: 12, bottom: dense ? 34 : 8 },
+      tooltip: {
+        ...tooltip,
+        valueFormatter: (n: number | null) =>
+          n == null ? "—" : indexed ? numeric(n) : `${detail.format(n)} ${unit}`,
+      },
+      xAxis: {
+        ...category,
+        data: timeline.dates,
+        boundaryGap: !trend,
+        axisLabel: {
+          ...category.axisLabel,
+          fontSize: compact ? 10 : 11,
+          width: 78,
+        },
+      },
+      yAxis: {
+        ...value,
+        scale: trend,
+        axisLabel: { ...value.axisLabel, formatter: axis.format, fontSize: compact ? 10 : 11 },
+      },
+      dataZoom: dense ? [{ type: "slider", height: 13, bottom: 2, showDetail: false }] : [],
+      series: timeline.series.map((s) => ({
+        ...(trend ? line : bar),
+        name: s.label,
+        data: s.values,
+        connectNulls: false,
+        emphasis: { focus: "series" },
+        showSymbol: !dense || timeline.gaps,
+      })),
+    }
   }
   if (a.pivot) {
     const matrix = a.pivot
@@ -387,7 +429,7 @@ export default function AdvancedPlot(p: {
     instance.setOption(configuration(p.answer, p.kind, element.clientWidth < 510))
     instance.on("click", (e) => {
       const label = p.kind === "slope" ? e.seriesName : e.name
-      if (label && p.answer.rows.some((r) => r.label === label)) click.current?.(label)
+      if (label && (p.answer.publicData || p.answer.rows.some((r) => r.label === label))) click.current?.(label)
     })
     const observer = new ResizeObserver(() => instance.resize())
     observer.observe(element)
@@ -403,35 +445,42 @@ export default function AdvancedPlot(p: {
         ref={host}
         role="img"
         aria-label={`${labels[p.kind]} · ${p.answer.title}`}
-        style={{ height: p.small ? 230 : 310, width: "100%" }}
+        style={{ height: p.small ? 230 : p.answer.publicData ? "var(--public-height)" : 310, width: "100%" }}
       />
       {!p.small && (
         <div className="spread viz-caption">
           <span>
-            {p.answer.pivot
-              ? `${p.answer.pivot.row} × ${p.answer.pivot.column} · 本期值，点击图例可隐藏系列`
-              : p.kind === "heat"
-                ? p.answer.plan.grain === "month"
-                  ? "行是年份，列是月份，留白表示无记录"
-                  : "行是月份，列是日，留白表示无记录"
-                : p.kind === "bridge"
-                  ? "蓝色为期初与期末，绿色为增加，红色为减少"
-                  : p.kind === "rank"
-                    ? p.answer.ranking?.by === "growth"
-                      ? "按增长率排序"
-                      : "按净变化排序"
-                    : p.kind === "combo"
-                      ? "前两个指标分别使用左轴和右轴"
-                      : p.kind === "scatter"
-                        ? "每个点表示同一分组的前两个指标"
-                        : labels[p.kind]}
+            {p.answer.publicData
+              ? p.answer.publicData.series.length > 1
+                ? "点图例切换系列，选数据点核对原值"
+                : "选数据点核对原值"
+              : p.answer.pivot
+                ? `${p.answer.pivot.row} × ${p.answer.pivot.column} · 本期值，点击图例可隐藏系列`
+                : p.kind === "heat"
+                  ? p.answer.plan.grain === "month"
+                    ? "行是年份，列是月份，留白表示无记录"
+                    : "行是月份，列是日，留白表示无记录"
+                  : p.kind === "bridge"
+                    ? "蓝色为期初与期末，绿色为增加，红色为减少"
+                    : p.kind === "rank"
+                      ? p.answer.ranking?.by === "growth"
+                        ? "按增长率排序"
+                        : "按净变化排序"
+                      : p.kind === "combo"
+                        ? "前两个指标分别使用左轴和右轴"
+                        : p.kind === "scatter"
+                          ? "每个点表示同一分组的前两个指标"
+                          : labels[p.kind]}
           </span>
           <button
             onClick={() => {
               if (!chart.current) return
               const link = document.createElement("a")
               link.download = `${p.answer.title}.png`
-              link.href = chart.current.getDataURL({ type: "png", backgroundColor: "#ffffff", pixelRatio: 2 })
+              const source = p.answer.publicData
+              link.href = source
+                ? publicImage(chart.current, source)
+                : chart.current.getDataURL({ type: "png", backgroundColor: "#ffffff", pixelRatio: 2 })
               link.click()
             }}
           >
@@ -442,4 +491,46 @@ export default function AdvancedPlot(p: {
       )}
     </div>
   )
+}
+
+// A downloaded public chart needs its unit, provenance and retrieval date outside the conversation.
+function publicImage(chart: ReturnType<typeof init>, data: NonNullable<Answer["publicData"]>) {
+  const image = chart.renderToCanvas({ backgroundColor: "#fff", pixelRatio: 2 })
+  const canvas = document.createElement("canvas")
+  canvas.width = image.width + 64
+  const caption = canvas.getContext("2d")
+  if (!caption) return image.toDataURL()
+  const title = [data.query.label, data.query.unit].filter(Boolean).join(" · ")
+  const names = [...new Set(data.sources.map((s) => s.name))].join("、")
+  const lines = [
+    { text: title, font: "600 30px system-ui" },
+    { text: `来源　${names}`, font: "22px system-ui" },
+    { text: `ChatBI　${new Date(data.fetchedAt).toISOString().slice(0, 10)} 抓取 (UTC)`, font: "22px system-ui" },
+  ].map((line) => {
+    caption.font = line.font
+    const parts = [""]
+    for (const character of line.text) {
+      const next = parts[parts.length - 1] + character
+      if (caption.measureText(next).width > image.width) parts.push(character)
+      else parts[parts.length - 1] = next
+    }
+    return { ...line, parts }
+  })
+  canvas.height = image.height + 80 + lines.reduce((n, line) => n + line.parts.length * 42, 0)
+  caption.fillStyle = "#fff"
+  caption.fillRect(0, 0, canvas.width, canvas.height)
+  let y = 48
+  lines.forEach((line, i) => {
+    caption.fillStyle = i === 0 ? "#161e31" : "#546176"
+    caption.font = line.font
+    for (const part of line.parts) {
+      caption.fillText(part, 32, y)
+      y += 42
+    }
+    if (i === 0) {
+      caption.drawImage(image, 32, y - 8)
+      y += image.height + 32
+    }
+  })
+  return canvas.toDataURL()
 }

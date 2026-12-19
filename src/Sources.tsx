@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { ArrowRight, Check, Database, FileSpreadsheet, FileUp, Trash2 } from "lucide-react"
+import { ArrowRight, Check, Database, FileSpreadsheet, FileUp, Globe, Trash2 } from "lucide-react"
 import type { Dataset, Workspace } from "../shared/app"
 import type { Cell } from "../shared/model"
 import { api, numeric } from "./client"
@@ -18,10 +18,13 @@ export function Sources(p: {
   notify: (message: string) => void
   choose: (key: string) => void
   ask: () => void
+  online?: () => void
+  onPolicy: (enabled: boolean) => Promise<void>
   remove: (key: string) => void
 }) {
   const [remove, confirm] = useState("")
   const [selected, set] = useState("")
+  const [pending, updating] = useState(false)
   const t = p.data.model.tables.find((t) => t.id === selected) ?? p.data.model.tables[0]
   function saved(d: Dataset) {
     p.onSaved(d)
@@ -30,6 +33,16 @@ export function Sources(p: {
   return (
     <div className="stack">
       <div className="source-grid">
+        {p.online && (
+          <button className="panel source-online" onClick={p.online}>
+            <span className="row">
+              <Globe />
+              <b>联网问数</b>
+              <ArrowRight />
+            </span>
+            <span className="hint">直接提问，自动查找并分析公开数据</span>
+          </button>
+        )}
         {p.workspace.sources.map((s) => (
           <article className={`panel ${p.data.id === s.id ? "selected" : ""}`} key={s.id}>
             <div className="spread">
@@ -58,6 +71,33 @@ export function Sources(p: {
           </article>
         ))}
       </div>
+      {p.owner && p.workspace.canEnableSearch && (
+        <section className="panel spread public-policy">
+          <div>
+            <b>空间联网问数</b>
+            <p className="hint" id="search-policy">
+              开启后，成员可以向公开来源查询指标。关闭后仍可查看历史结果和分析工作区数据。远端模型由模型预算单独管理。
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn"
+            role="switch"
+            aria-label="允许空间联网问数"
+            aria-checked={!!p.workspace.publicSearch}
+            aria-describedby="search-policy"
+            disabled={pending}
+            onClick={() => {
+              updating(true)
+              p.onPolicy(!p.workspace.publicSearch)
+                .catch((error: Error) => p.notify(error.message))
+                .finally(() => updating(false))
+            }}
+          >
+            {pending ? "正在更新…" : p.workspace.publicSearch ? "关闭联网" : "开启联网"}
+          </button>
+        </section>
+      )}
       <Snapshots
         key={`${p.data.id}-${p.data.version}`}
         {...p}

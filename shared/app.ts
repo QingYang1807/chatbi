@@ -26,6 +26,9 @@ export type Workspace = {
   board: Card[]
   engine: string
   providers?: Provider[]
+  publicSearch?: boolean
+  directorySearch?: boolean
+  canEnableSearch?: boolean
 }
 export type Result = { thread: string | null; item: Entry }
 

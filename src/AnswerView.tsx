@@ -1,7 +1,9 @@
 import { Matrix } from "./Pivot"
+import { PublicAnswer } from "./PublicAnswer"
+import { DirectoryAnswer } from "./DirectoryAnswer"
 import { Statistics } from "./Statistics"
 import { Breakdown } from "./Breakdown"
-import { lazy, Suspense, useState } from "react"
+import { lazy, type ReactNode, Suspense, useState } from "react"
 import {
   ArrowDownRight,
   CornerUpLeft,
@@ -41,8 +43,50 @@ export function AnswerView(p: {
   csv: () => void
   delta: string
   interpret?: () => void
+  save?: ReactNode
   pin?: (chart: Kind) => void
 }) {
+  return (
+    <article className="exchange">
+      <div className="question">
+        <h1>{p.item.question}</h1>
+        <button className="icon-btn" title="编辑并另起分支" aria-label="编辑问题" onClick={p.edit}>
+          <PencilLine />
+        </button>
+        {p.restore && (
+          <button className="icon-btn" title="返回这一问" aria-label="返回这一问" onClick={p.restore}>
+            <CornerUpLeft />
+          </button>
+        )}
+      </div>
+      {p.item.answer.publicData?.query.provider === "tradescope" ? (
+        <>
+          <DirectoryAnswer data={p.item.answer.publicData} summary={p.item.answer.summary} csv={p.csv} />
+          {p.save}
+        </>
+      ) : p.item.answer.publicData ? (
+        <PublicAnswer
+          answer={p.item.answer}
+          data={p.item.answer.publicData}
+          ask={p.ask}
+          csv={p.csv}
+          interpret={p.interpret}
+          save={p.save}
+        >
+          {p.item.answer.narrative && (
+            <Suspense fallback={<p>正在排版回答…</p>}>
+              <Narrative answer={p.item.answer} />
+            </Suspense>
+          )}
+        </PublicAnswer>
+      ) : (
+        <WorkspaceAnswer {...p} />
+      )}
+    </article>
+  )
+}
+
+function WorkspaceAnswer(p: Parameters<typeof AnswerView>[0]) {
   const original = p.item.answer
   const [chosen, choose] = useState(original.metric.id)
   const [point, inspect] = useState<string>()
@@ -388,18 +432,7 @@ export function AnswerView(p: {
     </div>
   )
   return (
-    <article className="exchange">
-      <div className="question">
-        <h1>{p.item.question}</h1>
-        <button className="icon-btn" title="编辑并另起分支" aria-label="编辑问题" onClick={p.edit}>
-          <PencilLine />
-        </button>
-        {p.restore && (
-          <button className="icon-btn" title="返回这一问" aria-label="返回这一问" onClick={p.restore}>
-            <CornerUpLeft />
-          </button>
-        )}
-      </div>
+    <>
       {p.delta && <p className="change-line">已调整 · {p.delta}</p>}
       <div className="response">
         <div className="intelligence">
@@ -525,7 +558,7 @@ export function AnswerView(p: {
           {body}
         </Modal>
       )}
-    </article>
+    </>
   )
 }
 

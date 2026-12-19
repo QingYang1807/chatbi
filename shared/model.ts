@@ -1,3 +1,4 @@
+import type { PublicResult } from "./public"
 import type { Kind } from "./visual"
 import type { SourceInfo } from "./revisions"
 import type { OntologyEvidence } from "./ontology"
@@ -53,7 +54,7 @@ export type Plan = {
   compare?: "previous" | "year"
 }
 export type Provider = "api" | "codex"
-export type Mode = "auto" | "data" | "chat" | "insight"
+export type Mode = "auto" | "data" | "chat" | "insight" | "web"
 export type Finding = { fact: number; hypothesis?: string; action?: string }
 export type PivotValue = { value: number | null; previous: number | null }
 export type PivotAxis = PivotValue & { key: Cell; label: string }
@@ -67,6 +68,7 @@ export type Pivot = {
   unmatched: number
 }
 export type Answer = {
+  publicData?: PublicResult
   pivot?: Pivot
   cuts?: { name: string; plan: Plan; items: { label: string; delta: number; other?: boolean }[] }[]
   visual?: Kind

@@ -19,6 +19,8 @@ export default function Narrative({ answer: a }: { answer: Answer }) {
     a.warning && inlineText(a.warning),
     (a.cuts?.length ?? 0) > 1 && "各维度独立核对同一笔净变化，不能跨维度加总。",
     ...references.map((r) => `[F${r.fact}] ${inlineText(r.value)}`),
+    ...(a.publicData?.sources.map((s) => `${inlineText(s.name)}　${s.url}`) ?? []),
+    a.publicData && `抓取时间　${new Date(a.publicData.fetchedAt).toISOString()}`,
   ]
     .filter(Boolean)
     .join("\n\n")

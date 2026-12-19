@@ -1,0 +1,1 @@
+{"id":9,"values":[70.62,72.97,72.38,74],"source":"https://fred.stlouisfed.org/graph/fredgraph.csv?id=DCOILWTICO&cosd=2024-01-02&coed=2024-01-05","reason":"首跑前独立读取 FRED 的 WTI 现货序列，初稿为另一组报价。保留初稿并按来源逐日精确断言。"}

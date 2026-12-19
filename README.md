@@ -1,6 +1,6 @@
 # ChatBI
 
-[打开 ChatBI](https://chatbi.qingyang.ai/) · [Codex 问答与深度分析](docs/assistant.md) · [统一认证](docs/identity.md) · [问数指南](docs/query.md) · [业务本体与 Ossie](docs/ossie.md) · [团队与权限](docs/tenancy.md) · [看板与订阅](docs/reports.md) · [受控试点](docs/pilot.md) · [部署](docs/operations.md)
+[打开 ChatBI](https://chatbi.qingyang.ai/) · [Codex 问答与深度分析](docs/assistant.md) · [统一认证](docs/identity.md) · [问数指南](docs/query.md) · [业务本体与 Ossie](docs/ossie.md) · [团队与权限](docs/tenancy.md) · [看板与订阅](docs/reports.md) · [受控试点](docs/pilot.md) · [联网问数](docs/public-data.md) · [部署](docs/operations.md)
 
 用自然语言或条件面板查询业务数据，核对指标口径、参数化 SQL 与结果，再把图表保存到空间看板。线上由清扬账号统一登录，适合个人分析和小团队试点，上传前请脱敏。
 
@@ -19,6 +19,10 @@
 - 问「今年按月分渠道统计销售额」，查看各渠道走势，切换交叉热力图核对单元格。还可将动态查询放入看板。
 - 问「以订单为粒度，检查层级：买家编号 → 城市 → 地区」。逐层检查当前可见记录，反向问「地区能唯一确定城市吗」查看冲突。
 - 选择「深度分析」，点击解读中的事实编号查看依据。模型提出待验证假设和验证方法，金额与比较来自服务端计算。
+
+## 直接问公开数据
+
+输入「中美近十年人均 GDP 对比」或「2023 年苹果和微软营收」。系统选择公开来源，显示实际观测、可切换图表、下载与引用。追问「改看近五年」，也可把本次结果保存为可建模、可加入看板的工作区数据源。配置 TradeScope 专用检索接口后，空间所有者可搜索、统计和沉淀公开企业名录。范围与部署方式见[联网问数](docs/public-data.md)。
 
 ## 本机运行
 

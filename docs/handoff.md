@@ -1,5 +1,9 @@
 # ChatBI 开发交接
 
+## v0.5.0 联网问数
+
+在现有 `ossie-workspace` 接入公开数据与 TradeScope 名录发现。公开计划和检索在 `server/public/search.ts`，适配器保留口径与来源，历史快照由 `server/public/snapshot.ts` 转为可查询的模型。独立发现代理在 `ops/chatbi-directory.*`，要求服务端显式开启。见[使用与部署](public-data.md)与[当前状态](STATUS.md)。
+
 ## v0.4.0 接手入口
 
 新版在 `ossie-workspace`，发布基线为同名版本标签。先核对当前 Git 工作树与远端，不覆盖本机未提交内容。先读 [运行说明](../README.md)、[问数口径](query.md)、[本体关系](ossie.md)、[模型与分析](assistant.md) 和 [部署说明](operations.md)。线上接入清扬统一登录、Codex CLI 及 API，个人账号的真实登录后验收仍需使用获授权身份。

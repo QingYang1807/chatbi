@@ -7,6 +7,8 @@ import { briefingInstructions, verifyBrief } from "./brief"
 import { diagnose } from "./diagnostics"
 import { infer, modelAvailable } from "./model-router"
 import { askOntology, ontologyEvidence } from "./ontology-reasoning"
+import { filingsIntent } from "./public/filings"
+import { publicAnswer } from "./public/search"
 import { pivotFacts } from "./pivot"
 import { ask, execute } from "./query"
 
@@ -121,7 +123,37 @@ export async function respond(opts: {
   db: Database
   signal: AbortSignal
   history: Entry[]
+  access?: { publicSearch: boolean; directorySearch: boolean }
+  sampleData?: boolean
 }): Promise<Answer> {
+  const prior = opts.history.at(-1)?.answer
+  // A source created by the team may deliberately use the same term as a public catalogue.
+  const question = opts.question.toLowerCase()
+  const localMetric = opts.model.metrics.some((metric) =>
+    [metric.label, ...(metric.aliases ?? [])].some((term) => term && question.includes(term.toLowerCase())),
+  )
+  const publicIntent = /联网|上网|网上|公开|世界银行|\bOWID\b|\bSEC\b|TradeScope/i.test(opts.question)
+  if (
+    !opts.plan &&
+    !opts.preview &&
+    opts.mode !== "data" &&
+    opts.mode !== "chat" &&
+    (opts.mode === "web" ||
+      publicIntent ||
+      prior?.publicData ||
+      !localMetric ||
+      (opts.sampleData && filingsIntent(opts.question)))
+  ) {
+    const external = await publicAnswer(opts.question, prior?.publicData, {
+      access: opts.access,
+      mode: opts.mode,
+      space: opts.space,
+      db: opts.db,
+      provider: opts.provider,
+      signal: opts.signal,
+    })
+    if (external) return external
+  }
   const request = chartRequest(opts.question)
   const rawQuestion =
     opts.mode === "chat"
@@ -145,8 +177,7 @@ export async function respond(opts: {
     .replace(/^(.+?)(?:怎么计算|怎么算|的口径是什么)[，,](.+(?:有多少|是多少|趋势|同比|环比))/, "$2$1")
     .trim()
   const parent = opts.history.at(-1)
-  const prior = parent?.answer
-  const previous = prior?.narrative?.kind === "chat" ? undefined : opts.previous
+  const previous = prior?.publicData || prior?.narrative?.kind === "chat" ? undefined : opts.previous
   const model = opts.model
   const mode =
     opts.preview || opts.plan

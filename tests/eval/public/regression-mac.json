@@ -1,0 +1,271 @@
+{
+  "passed": 28,
+  "total": 28,
+  "results": [
+    {
+      "id": 1,
+      "ok": true,
+      "ms": 677,
+      "source": "worldbank",
+      "indicator": "NY.GDP.PCAP.CD",
+      "entities": [
+        "CHN",
+        "USA"
+      ],
+      "recent": 10,
+      "count": 20
+    },
+    {
+      "id": 2,
+      "ok": true,
+      "ms": 221,
+      "source": "worldbank",
+      "indicator": "NY.GDP.PCAP.CD",
+      "entities": [
+        "CHN",
+        "USA",
+        "JPN"
+      ],
+      "recent": 10,
+      "count": 30
+    },
+    {
+      "id": 3,
+      "ok": true,
+      "ms": 1,
+      "source": "worldbank",
+      "indicator": "NY.GDP.PCAP.CD",
+      "entities": [
+        "CHN",
+        "USA",
+        "JPN"
+      ],
+      "recent": 5,
+      "count": 15
+    },
+    {
+      "id": 4,
+      "ok": true,
+      "ms": 0,
+      "source": "worldbank",
+      "indicator": "NY.GDP.PCAP.CD",
+      "entities": [
+        "USA"
+      ],
+      "recent": 5,
+      "count": 5
+    },
+    {
+      "id": 5,
+      "ok": true,
+      "ms": 1711,
+      "source": "worldbank",
+      "indicator": "SP.POP.TOTL",
+      "entities": [
+        "USA"
+      ],
+      "recent": 5,
+      "count": 5
+    },
+    {
+      "id": 6,
+      "ok": true,
+      "ms": 1918,
+      "source": "filings",
+      "indicator": "revenue",
+      "entities": [
+        "AAPL",
+        "MSFT"
+      ],
+      "count": 2,
+      "values": [
+        3832.85,
+        2119.15
+      ]
+    },
+    {
+      "id": 7,
+      "ok": true,
+      "ms": 800,
+      "source": "filings",
+      "indicator": "netIncome",
+      "entities": [
+        "AAPL",
+        "MSFT"
+      ],
+      "count": 2,
+      "values": [
+        969.95,
+        723.61
+      ]
+    },
+    {
+      "id": 8,
+      "ok": true,
+      "ms": 635,
+      "source": "frankfurter",
+      "indicator": "fx",
+      "entities": [
+        "USD",
+        "CNY"
+      ],
+      "count": 4
+    },
+    {
+      "id": 9,
+      "ok": true,
+      "ms": 2821,
+      "source": "fred",
+      "indicator": "oil",
+      "entities": [
+        "DCOILWTICO"
+      ],
+      "count": 4,
+      "values": [
+        70.62,
+        72.97,
+        72.38,
+        74
+      ]
+    },
+    {
+      "id": 10,
+      "ok": true,
+      "ms": 574,
+      "source": "npm",
+      "indicator": "downloads",
+      "entities": [
+        "react",
+        "vue"
+      ],
+      "count": 14
+    },
+    {
+      "id": 11,
+      "ok": true,
+      "ms": 7634,
+      "source": "owid",
+      "indicator": "electric-car-sales",
+      "entities": [
+        "DEU",
+        "CHN"
+      ],
+      "recent": 5,
+      "count": 10
+    },
+    {
+      "id": 12,
+      "ok": true,
+      "ms": 2011,
+      "source": "owid",
+      "indicator": "coffee-bean-production",
+      "entities": [
+        "BRA"
+      ],
+      "count": 1
+    },
+    {
+      "id": 13,
+      "ok": true,
+      "ms": 206,
+      "source": "worldbank",
+      "indicator": "SP.DYN.LE00.IN",
+      "entities": [
+        "USA",
+        "JPN"
+      ],
+      "count": 2
+    },
+    {
+      "id": 14,
+      "ok": true,
+      "ms": 212,
+      "source": "worldbank",
+      "indicator": "SL.UEM.TOTL.ZS",
+      "entities": [
+        "IND"
+      ],
+      "count": 4
+    },
+    {
+      "id": 15,
+      "ok": true,
+      "ms": 0
+    },
+    {
+      "id": 16,
+      "ok": true,
+      "ms": 0
+    },
+    {
+      "id": 17,
+      "ok": true,
+      "ms": 0
+    },
+    {
+      "id": 18,
+      "ok": true,
+      "ms": 0
+    },
+    {
+      "id": 19,
+      "ok": true,
+      "ms": 0,
+      "error": "此查询超出可核验范围，请指定已发布的历史指标及明确的国家、地区或公司，暂不支持预测和细分汇总。"
+    },
+    {
+      "id": 20,
+      "ok": true,
+      "ms": 0,
+      "error": "此查询超出可核验范围，请指定已发布的历史指标及明确的国家、地区或公司，暂不支持预测和细分汇总。"
+    },
+    {
+      "id": 21,
+      "ok": true,
+      "ms": 0,
+      "error": "SEC 数据仅含实际披露的完整财年，请用年份或近几年查询。"
+    },
+    {
+      "id": 22,
+      "ok": true,
+      "ms": 0,
+      "error": "一次请选择一个世界银行指标，可同时比较多个国家或地区。"
+    },
+    {
+      "id": 23,
+      "ok": true,
+      "ms": 0,
+      "error": "未能核对指定计价或统计口径。请明确指标，例如“人均 GDP（现价美元）”或提供世界银行指标代码。"
+    },
+    {
+      "id": 24,
+      "ok": true,
+      "ms": 0,
+      "error": "世界发展指标提供年度资料，请按年查询。"
+    },
+    {
+      "id": 25,
+      "ok": true,
+      "ms": 0,
+      "error": "未能识别全部公司，请用支持的公司名或股票代码，例如 AAPL 和 MSFT。"
+    },
+    {
+      "id": 26,
+      "ok": true,
+      "ms": 0,
+      "error": "请明确报价方向和两种货币。"
+    },
+    {
+      "id": 27,
+      "ok": true,
+      "ms": 0,
+      "error": "此查询超出可核验范围，请指定已发布的历史指标及明确的国家、地区或公司，暂不支持预测和细分汇总。"
+    },
+    {
+      "id": 28,
+      "ok": true,
+      "ms": 0,
+      "error": "此查询超出可核验范围，请指定已发布的历史指标及明确的国家、地区或公司，暂不支持预测和细分汇总。"
+    }
+  ]
+}

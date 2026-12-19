@@ -1,4 +1,5 @@
 import type { Answer } from "../shared/model"
+import type { PublicResult } from "../shared/public"
 let space = ""
 let revision = ""
 export function setSpace(id: string, version = "") {
@@ -53,7 +54,66 @@ export function measure(value: number, unit: string) {
   return numeric(value / scale) + (scale === 10000 ? " 万" : scale === 100000000 ? " 亿" : " ") + unit
 }
 export const compareName = (answer: Answer) => (answer.plan.compare === "year" ? "去年同期" : "上一期")
+// Align by observation date. Sparse series can have different reporting calendars.
+export function publicTimeline(data: PublicResult) {
+  const available = [...new Set(data.series.flatMap((s) => s.points.map((p) => p.date)))].sort()
+  const first = available[0]
+  const last = available[available.length - 1]
+  // Only npm promises counts for each calendar day. FX and oil publish on market days.
+  const dates =
+    first && /^\d{4}$/.test(first)
+      ? Array.from({ length: Number(last) - Number(first) + 1 }, (_, i) => String(Number(first) + i))
+      : first && data.query.provider === "npm"
+        ? Array.from({ length: (Date.parse(last) - Date.parse(first)) / 86400000 + 1 }, (_, i) =>
+            new Date(Date.parse(first) + i * 86400000).toISOString().slice(0, 10),
+          )
+        : available
+  const series = data.series.map((s) => {
+    const observations = new Map(s.points.map((p) => [p.date, p.value]))
+    return { label: s.label, values: dates.map((d) => observations.get(d) ?? null) }
+  })
+  return { dates, series, gaps: series.some((s) => s.values.includes(null)) }
+}
+
 export function exportCsv(answer: Answer) {
+  const online = answer.publicData
+  if (online) {
+    const fetched = new Date(online.fetchedAt).toISOString()
+    if (online.query.provider === "tradescope")
+      return downloadCsv(answer.title, [
+        ["来源名称", "网址", "分类", "覆盖市场", "访问范围", "匹配依据", "示例", "检索时间 (UTC)", "说明"],
+        ...online.sources.map((s) => [
+          s.name,
+          s.url,
+          s.category ?? "",
+          s.market ?? "",
+          s.access ?? "",
+          s.note ?? "",
+          s.example ?? "",
+          fetched,
+          online.note ?? "",
+        ]),
+      ])
+    const sources = online.sources
+      .map((source) => [source.name, source.url, source.note].filter(Boolean).join(" "))
+      .join(" | ")
+    return downloadCsv(answer.title, [
+      ["日期", "对象", "指标", "数值", "单位", "指标代码", "抓取时间 (UTC)", "来源与原始链接", "口径说明"],
+      ...online.series.flatMap((s) =>
+        s.points.map((point) => [
+          point.date,
+          s.label,
+          online.query.label,
+          point.value,
+          online.query.unit,
+          online.query.indicator,
+          fetched,
+          sources,
+          online.note ?? "",
+        ]),
+      ),
+    ])
+  }
   const d = answer.drivers
   const m = answer.pivot
   const rows = m
@@ -129,15 +189,19 @@ export function exportCsv(answer: Answer) {
                   ...(answer.plan.compare ? [row.previous ?? ""] : []),
                 ]),
               ]
+  downloadCsv(answer.title, rows)
+}
+
+function downloadCsv(title: string, rows: (string | number)[][]) {
   const csv = rows
     .map((row) =>
       row
         .map((v) => {
-          const text = typeof v === "string" && /^\s*[=+\-@]/.test(v) ? `'${v}` : String(v)
+          const text = typeof v === "string" && /^(?:[\t\r\n]|\s*[=+\-@＝＋－＠])/.test(v) ? `'${v}` : String(v)
           return `"${text.replaceAll('"', '""')}"`
         })
         .join(","),
     )
     .join("\r\n")
-  download(`${answer.title}.csv`, `\ufeff${csv}`, "text/csv;charset=utf-8")
+  download(`${title}.csv`, `\ufeff${csv}`, "text/csv;charset=utf-8")
 }

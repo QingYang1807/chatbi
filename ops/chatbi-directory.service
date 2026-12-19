@@ -1,0 +1,27 @@
+[Unit]
+Description=ChatBI public directory relay
+Requires=chatbi-directory.socket
+After=chatbi-directory.socket
+
+[Service]
+Type=simple
+DynamicUser=yes
+SupplementaryGroups=tradescope
+ExecStart=/usr/bin/node --v8-pool-size=1 /opt/chatbi/current/ops/chatbi-directory.mjs
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+InaccessiblePaths=-/var/lib/tradescope -/var/lib/chatbi -/etc/chatbi -/etc/nginx -/etc/ssh
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+MemoryMax=128M
+TasksMax=32
+Restart=on-failure
+RestartSec=3

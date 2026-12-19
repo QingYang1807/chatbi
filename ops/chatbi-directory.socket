@@ -1,0 +1,12 @@
+[Unit]
+Description=ChatBI public directory request socket
+
+[Socket]
+ListenStream=/run/chatbi-directory.sock
+SocketUser=chatbi
+SocketGroup=chatbi
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

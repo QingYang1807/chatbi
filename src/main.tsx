@@ -12,6 +12,7 @@ import {
   CircleHelp,
   Database,
   FileUp,
+  Globe,
   History,
   LayoutDashboard,
   LoaderCircle,
@@ -43,6 +44,7 @@ import type { Kind } from "../shared/visual"
 import type { Plan, Mode, Provider } from "../shared/model"
 import { Account } from "./Account"
 import { AnswerView } from "./AnswerView"
+import { PublicSave } from "./PublicSave"
 import { Builder } from "./Builder"
 import { Modal } from "./Modal"
 import { Ontology } from "./Ontology"
@@ -54,7 +56,15 @@ import { api, setSpace, ApiError, exportCsv } from "./client"
 import "./style.css"
 import "./dialogue.css"
 import "./assistant.css"
+import "./public.css"
 
+const publicExamples = [
+  "中国近十年GDP趋势",
+  "中美近十年人均GDP对比",
+  "近30天美元兑人民币汇率走势",
+  "苹果和微软近五年营收对比",
+]
+const directoryExample = "找德国露营装备经销商名录"
 const pages = [
   { id: "chat", label: "智能问数", icon: MessageCircle },
   { id: "board", label: "分析看板", icon: LayoutDashboard },
@@ -285,6 +295,7 @@ function App({ session }: { session: Session }) {
     report("")
     update(result.trail)
     tree(result.nodes)
+    if (mode === "web" || result.trail.at(-1)?.answer.publicData) selectMode("auto")
     toLast()
     input.current?.focus()
   }
@@ -331,7 +342,9 @@ function App({ session }: { session: Session }) {
     retry.current = undefined
     open("")
     write("")
-    const parent = !sample && (thread || intent !== "chat") ? context : undefined
+    const parent = !sample && (thread || (intent !== "chat" && intent !== "web")) ? context : undefined
+    if (!sample)
+      requestAnimationFrame(() => scroll.current?.querySelector(".thinking")?.scrollIntoView({ block: "end" }))
     const query = {
       id: source.id,
       version: source.version,
@@ -343,7 +356,7 @@ function App({ session }: { session: Session }) {
       plan,
       preview: !!sample,
       parent: thread && !sample ? (parent?.id ?? null) : undefined,
-      previous: !thread ? parent?.answer.plan : undefined,
+      previous: !thread && !parent?.answer.publicData ? parent?.answer.plan : undefined,
       startQuestion: !thread ? parent?.question : undefined,
     }
     const result = await api<Result & { carry?: Entry }>("ask", query, controller.signal).catch((e) => {
@@ -358,7 +371,8 @@ function App({ session }: { session: Session }) {
     if (!result || seq !== latest.current) return
     const prefix = parent && thread ? list.slice(0, list.indexOf(parent) + 1) : result.carry ? [result.carry] : []
     update([...prefix, result.item])
-    if (result.item.answer.narrative?.kind === "insight") selectMode("auto")
+    if (result.item.answer.narrative?.kind === "insight" || (plan && mode === "web")) selectMode("auto")
+    if (result.item.answer.publicData && intent === "web") selectMode("web")
     if (result.thread) {
       const next = [
         ...(thread ? nodes : []),
@@ -406,7 +420,14 @@ function App({ session }: { session: Session }) {
   )
   const metric = data.model.metrics[0]
   const catalog = [...data.model.metrics, ...(data.derived ?? [])]
-  const suggestions =
+  const online = !!work.publicSearch
+  const previousPublic = context?.answer.publicData
+  const directory = previousPublic?.query.provider === "tradescope"
+  const directories = work.directorySearch && mode === "web"
+  const examples = directories ? [...publicExamples, directoryExample] : publicExamples
+  const web = isChat && online && (mode === "web" || (mode === "auto" && !!previousPublic))
+  const previewHidden = !!example && web
+  const localSuggestions =
     mode === "chat"
       ? last?.answer.narrative?.kind === "chat"
         ? ["换个角度解释", "举一个实际例子", "整理成表格"]
@@ -426,6 +447,22 @@ function App({ session }: { session: Session }) {
             ...groups.slice(0, 2).map((g) => `${metric.label}按${g.label}分组`),
             ...data.model.metrics.slice(1, 2).map((m) => m.label),
           ]
+  const suggestions = web
+    ? previousPublic && !directory
+      ? [
+          previousPublic.series[0]?.points[0]?.date.length === 4
+            ? previousPublic.query.recent === 5
+              ? "改看近10年"
+              : "改看近5年"
+            : last?.question.includes("近7天")
+              ? "改看近30天"
+              : "改看近7天",
+          ...publicExamples.filter((q) => q !== last?.question).slice(0, 2),
+        ]
+      : examples
+    : online && mode === "auto"
+      ? [...localSuggestions.slice(0, last ? 2 : 3), ...(last ? [publicExamples[1]] : publicExamples.slice(1))]
+      : localSuggestions
   const filtered = work.threads.filter((t) => t.title.toLowerCase().includes(search.toLowerCase()))
   function close() {
     drop(undefined)
@@ -435,6 +472,18 @@ function App({ session }: { session: Session }) {
   }
   function fail(e: Error) {
     notify(e.message)
+  }
+  function changeMode(next: Mode) {
+    report("")
+    selectMode(next)
+    if (example) scroll.current?.scrollTo(0, 0)
+    requestAnimationFrame(() => input.current?.focus())
+  }
+  function suggest(question: string) {
+    if (question !== directoryExample) return run(question)
+    close()
+    compose(question)
+    input.current?.focus()
   }
   function persist(item: Entry, chart: Kind, name: string, live: boolean) {
     api("board/pin", {
@@ -552,7 +601,7 @@ function App({ session }: { session: Session }) {
               {samples.map((s) => (
                 <button
                   key={s.title}
-                  className={`sample ${isChat && s.title === example ? "current" : ""}`}
+                  className={`sample ${isChat && !previewHidden && s.title === example ? "current" : ""}`}
                   onClick={() => runExample(s).catch(fail)}
                 >
                   <MessageSquare />
@@ -600,15 +649,15 @@ function App({ session }: { session: Session }) {
             <b>{title}</b>
             <i />
             <button className="dataset" onClick={() => open("switch")}>
-              <Database />
-              <span>{data.model.name}</span>
-              {retail && <small>示例</small>}
+              {web ? <Globe /> : <Database />}
+              <span>{web ? "联网 · 公开数据" : data.model.name}</span>
+              {!web && retail && <small>示例</small>}
               <ChevronDown />
             </button>
             <span className="source-meta">
-              v{data.version}
-              {data.through && ` · 数据截至 ${data.through}`}
-              {restricted && " · 限定范围"}
+              {web
+                ? "自动匹配数据来源"
+                : `v${data.version}${data.through ? ` · 数据截至 ${data.through}` : ""}${restricted ? " · 限定范围" : ""}`}
             </span>
           </div>
           <div className="row">
@@ -627,17 +676,21 @@ function App({ session }: { session: Session }) {
         <main ref={scroll}>
           {isChat ? (
             <div className="conversation">
-              {!list.length && !running && (
+              {(!list.length || previewHidden) && !running && (
                 <section className="welcome">
                   <img src="/icon.svg" alt="" width={50} />
-                  <h1>今天想了解什么？</h1>
+                  <h1>{web ? "想查哪些公开数据？" : "今天想了解什么？"}</h1>
                   <p className="muted">
-                    {data.model.name} · {data.model.tables.length} 个实体 · {data.model.metrics.length} 个指标
+                    {web
+                      ? "直接提问，ChatBI 会查找公开数据并生成带来源的分析图表。"
+                      : mode === "auto" && online
+                        ? `可以问「${data.model.name}」里的问题，也可以直接查公开数据。`
+                        : `${data.model.name} · ${data.model.tables.length} 个实体 · ${data.model.metrics.length} 个指标`}
                   </p>
                   <div className="welcome-options">
                     {suggestions.map((s) => (
-                      <button key={s} onClick={() => run(s)}>
-                        <BarChart3 />
+                      <button key={s} onClick={() => suggest(s)}>
+                        {online && examples.includes(s) ? <Globe /> : <BarChart3 />}
                         <span>{s}</span>
                         <ArrowRight />
                       </button>
@@ -645,68 +698,106 @@ function App({ session }: { session: Session }) {
                   </div>
                 </section>
               )}
-              {list.map((entry, i) => (
-                <AnswerView
-                  key={entry.id}
-                  item={entry}
-                  data={source}
-                  interpret={
-                    entry === last && work.engine && !running && entry.version === source.version
-                      ? () =>
-                          run(
-                            "深度分析这份结果，指出关键变化、业务假设和验证建议",
-                            undefined,
-                            undefined,
-                            undefined,
-                            "insight",
-                          )
-                      : undefined
-                  }
-                  delta={
-                    i > 0 &&
-                    !entry.answer.narrative &&
-                    !list[i - 1].answer.narrative &&
-                    entry.answer.ontology?.kind !== "explanation"
-                      ? difference(source, list[i - 1], entry)
-                      : ""
-                  }
-                  ask={
-                    entry === last && entry.version === data.version && !running
-                      ? (q, plan) => run(q, plan)
-                      : undefined
-                  }
-                  restore={thread && entry !== last ? () => activate(entry.id) : undefined}
-                  csv={() =>
-                    validateSession()
-                      .then((ok) => {
-                        if (ok) exportCsv(entry.answer)
-                      })
-                      .catch(fail)
-                  }
-                  edit={() => {
-                    if (running) return
-                    if (thread) edit(entry)
-                    write(entry.question)
-                    input.current?.focus()
-                  }}
-                  pin={
-                    writable && entry.version === data.version
-                      ? (chart) => savePin({ item: entry, chart })
-                      : undefined
-                  }
-                />
-              ))}
+              {!previewHidden &&
+                list.map((entry, i) => (
+                  <AnswerView
+                    key={entry.id}
+                    item={entry}
+                    data={source}
+                    interpret={
+                      entry === last &&
+                      work.engine &&
+                      !running &&
+                      !editing &&
+                      entry.version === source.version &&
+                      (!entry.answer.publicData || (online && !directory))
+                        ? () =>
+                            run(
+                              entry.answer.publicData
+                                ? "深度解读这份结果"
+                                : "深度分析这份结果，指出关键变化、业务假设和验证建议",
+                              undefined,
+                              undefined,
+                              undefined,
+                              "insight",
+                            )
+                        : undefined
+                    }
+                    delta={
+                      i > 0 &&
+                      !entry.answer.publicData &&
+                      !list[i - 1].answer.publicData &&
+                      !entry.answer.narrative &&
+                      !list[i - 1].answer.narrative &&
+                      entry.answer.ontology?.kind !== "explanation"
+                        ? difference(source, list[i - 1], entry)
+                        : ""
+                    }
+                    ask={
+                      entry === last && entry.version === data.version && !running && !editing
+                        ? entry.answer.publicData
+                          ? online
+                            ? (q) => run(q, undefined, undefined, undefined, "web")
+                            : undefined
+                          : (q, plan) => run(q, plan)
+                        : undefined
+                    }
+                    restore={thread && entry !== last ? () => activate(entry.id) : undefined}
+                    save={
+                      entry.answer.publicData && thread && writable && !restricted && !running && !editing ? (
+                        <PublicSave
+                          thread={thread}
+                          entry={entry}
+                          space={session.space.name}
+                          onSaved={(next) => {
+                            fresh()
+                            select(next)
+                            selectMode("data")
+                            refresh().catch(fail)
+                            notify("已保存固定快照，可继续问数或加入看板")
+                          }}
+                        />
+                      ) : undefined
+                    }
+                    csv={() =>
+                      validateSession()
+                        .then((ok) => {
+                          if (ok) exportCsv(entry.answer)
+                        })
+                        .catch(fail)
+                    }
+                    edit={() => {
+                      if (running) return
+                      if (thread) edit(entry)
+                      if (entry.answer.publicData && online) changeMode("web")
+                      if (!entry.answer.publicData && mode === "web") changeMode("auto")
+                      write(entry.question)
+                      input.current?.focus()
+                    }}
+                    pin={
+                      writable && entry.version === data.version
+                        ? (chart) => savePin({ item: entry, chart })
+                        : undefined
+                    }
+                  />
+                ))}
               {running && (
-                <p className="row thinking">
+                <p className="row thinking" role="status">
                   <LoaderCircle className="spin" />
-                  {work.engine ? "正在处理" : "正在核对指标并计算"}「{pending.slice(0, 70)}
+                  {web
+                    ? "正在匹配公开来源并核对数据"
+                    : work.engine || (online && mode === "auto")
+                      ? "正在分析"
+                      : "正在核对指标并计算"}
+                  「{pending.slice(0, 70)}
                   {pending.length > 70 ? "…" : ""}」…
                 </p>
               )}
-              {last && !running && (
+              {last && !running && !previewHidden && (
                 <div className="follow">
                   {suggestions.map((t) => (
-                    <button key={t} onClick={() => run(t)}>
+                    <button key={t} onClick={() => suggest(t)}>
+                      {online && examples.includes(t) && <Globe />}
                       {t}
                       <ArrowRight />
                     </button>
@@ -730,6 +821,20 @@ function App({ session }: { session: Session }) {
                   owner={session.space.role === "owner"}
                   workspace={work}
                   ask={fresh}
+                  onPolicy={async (enabled) => {
+                    await api("public-policy", { enabled })
+                    if (!enabled && mode === "web") selectMode("data")
+                    await refresh()
+                    notify(enabled ? "本空间已开启联网问数" : "本空间已关闭联网问数")
+                  }}
+                  online={
+                    online
+                      ? () => {
+                          fresh()
+                          selectMode("web")
+                        }
+                      : undefined
+                  }
                   choose={(id) => pick(id, "sources").catch(fail)}
                   remove={(id) => remove("dataset/delete", id)}
                 />
@@ -776,7 +881,7 @@ function App({ session }: { session: Session }) {
             {!example && !running && (last || editing) && (
               <ContextBar
                 data={source}
-                base={context}
+                base={web === !!previousPublic ? context : undefined}
                 editing={editing}
                 submit={run}
                 cancel={() => {
@@ -794,43 +899,59 @@ function App({ session }: { session: Session }) {
                 run(draft)
               }}
             >
-              {!!work.providers?.length && (
+              {(online || !!work.providers?.length) && (
                 <div className="assistant-modes">
                   <div className="mode-set">
                     {(
                       [
                         ["auto", "自动"],
                         ["data", "问数"],
+                        ["web", "联网问数"],
                         ["insight", "深度分析"],
                         ["chat", "通用问答"],
                       ] as const
-                    ).map(([k, name]) => (
-                      <button
-                        key={k}
-                        type="button"
-                        disabled={running}
-                        aria-pressed={mode === k}
-                        onClick={() => {
-                          selectMode(k)
-                          input.current?.focus()
-                        }}
-                      >
-                        {name}
-                      </button>
-                    ))}
+                    )
+                      .filter(([k]) =>
+                        k === "web" ? online : !!work.providers?.length || k === "auto" || k === "data",
+                      )
+                      .map(([k, name]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          className={k === "web" ? "mode-web" : undefined}
+                          disabled={running}
+                          aria-label={name}
+                          aria-pressed={mode === k}
+                          onClick={() => changeMode(k)}
+                        >
+                          {k === "web" && <Globe />}
+                          {k === "web" || k === "chat" || k === "insight" ? (
+                            <>
+                              <span className="mode-full">{name}</span>
+                              <span className="mode-short">
+                                {{ web: "联网", chat: "问答", insight: "解读" }[k]}
+                              </span>
+                            </>
+                          ) : (
+                            name
+                          )}
+                        </button>
+                      ))}
                   </div>
-                  <select
-                    aria-label="分析引擎"
-                    value={provider ?? work.providers[0]}
-                    disabled={running}
-                    onChange={(e) => selectProvider(e.target.value as Provider)}
-                  >
-                    {work.providers.map((k) => (
-                      <option key={k} value={k}>
-                        {k === "codex" ? "Codex CLI" : "模型 API"}
-                      </option>
-                    ))}
-                  </select>
+                  {!!work.providers?.length && (
+                    <select
+                      aria-label="分析引擎"
+                      value={provider ?? work.providers[0]}
+                      disabled={running}
+                      onChange={(e) => selectProvider(e.target.value as Provider)}
+                    >
+                      {work.providers.map((k) => (
+                        <option key={k} value={k}>
+                          {k === "codex" ? "Codex CLI" : "模型 API"}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
               )}
               <textarea
@@ -838,13 +959,19 @@ function App({ session }: { session: Session }) {
                 aria-label="问数输入框"
                 rows={1}
                 placeholder={
-                  mode === "chat"
-                    ? "和我聊聊任何问题…"
-                    : mode === "insight"
-                      ? "输入指标与问题，或说「解读上一次结果」…"
-                      : last
-                        ? "继续追问，或输入新的数据问题…"
-                        : `输入数据问题，例如「${metric.label}是多少？」`
+                  web
+                    ? previousPublic
+                      ? "追问或查新的公开数据…"
+                      : "例如，中美近十年人均 GDP 对比"
+                    : mode === "chat"
+                      ? "和我聊聊任何问题…"
+                      : mode === "insight"
+                        ? "输入指标与问题，或说「解读上一次结果」…"
+                        : mode === "auto" && online
+                          ? "问工作区数据，或直接查公开数据…"
+                          : last
+                            ? "继续追问，或输入新的数据问题…"
+                            : `输入数据问题，例如「${metric.label}是多少？」`
                 }
                 maxLength={mode === "data" ? 500 : 4000}
                 value={draft}
@@ -857,16 +984,29 @@ function App({ session }: { session: Session }) {
                 }}
               />
               <div className="spread">
-                <div className="row">
-                  <button type="button" className="subtle" onClick={() => open("builder")}>
-                    <Settings2 />
-                    查询条件
-                  </button>
-                  <button type="button" className="subtle" onClick={() => open("metrics")}>
-                    <BookOpen />
-                    指标字典
-                  </button>
-                </div>
+                {web ? (
+                  <div className="row">
+                    <button type="button" className="subtle" disabled={running} onClick={() => open("public")}>
+                      <Globe />
+                      公开数据示例
+                    </button>
+                    <button type="button" className="subtle" disabled={running} onClick={() => changeMode("data")}>
+                      <Database />
+                      问工作区
+                    </button>
+                  </div>
+                ) : (
+                  <div className="row">
+                    <button type="button" className="subtle" onClick={() => open("builder")}>
+                      <Settings2 />
+                      查询条件
+                    </button>
+                    <button type="button" className="subtle" onClick={() => open("metrics")}>
+                      <BookOpen />
+                      指标字典
+                    </button>
+                  </div>
+                )}
                 {running ? (
                   <button type="button" className="send" aria-label="停止" onClick={stop}>
                     <Square size={15} fill="currentColor" />
@@ -881,7 +1021,11 @@ function App({ session }: { session: Session }) {
                       if (!draft.trim()) {
                         e.preventDefault()
                         input.current?.focus()
-                        report("请输入问题，或通过「查询条件」选择指标。")
+                        report(
+                          web
+                            ? "请输入问题，或试试「公开数据示例」。"
+                            : "请输入问题，或通过「查询条件」选择指标。",
+                        )
                       }
                     }}
                   >
@@ -891,14 +1035,22 @@ function App({ session }: { session: Session }) {
               </div>
             </form>
             <p className="footnote">
-              {mode === "chat"
-                ? "仅发送问题与最近的通用问答，不读取工作区数据"
-                : mode === "insight"
-                  ? "深度分析将发送问题、指标口径与汇总结果，模型建议请核实"
-                  : (retail ? "当前为模拟数据，" : "") +
-                    (work.engine
-                      ? "问数按需发送问题与字段名，深度解读会发送汇总结果"
-                      : "分析结果可在「查询依据」中核对")}
+              {web
+                ? directories
+                  ? "整条名录问题会发给 TradeScope，每次提交启动新检索。请勿输入敏感信息。"
+                  : "查找公开数据并注明来源，请勿输入敏感信息。"
+                : mode === "chat"
+                  ? "仅发送问题与最近的通用问答，不读取工作区数据"
+                  : mode === "insight"
+                    ? "深度分析将发送问题、指标口径与汇总结果，模型建议请核实"
+                    : mode === "auto" && online
+                      ? (retail ? "零售为模拟数据，" : "") +
+                        "公开问题会自动联网查找来源" +
+                        (work.engine ? "。按需发送问题与字段名至模型" : "")
+                      : (retail ? "当前为模拟数据，" : "") +
+                        (work.engine
+                          ? "问数按需发送问题与字段名，深度解读会发送汇总结果"
+                          : "分析结果可在「查询依据」中核对")}
             </p>
           </div>
         )}
@@ -911,6 +1063,22 @@ function App({ session }: { session: Session }) {
       {dialog === "switch" && (
         <Modal title="切换数据源" close={close}>
           <div className="stack">
+            {online && (
+              <button
+                className="spread btn choose"
+                disabled={running}
+                onClick={() => {
+                  go("chat")
+                  changeMode("web")
+                }}
+              >
+                <span className="row">
+                  <Globe />
+                  联网问数
+                </span>
+                <span className="hint">{web ? "使用中" : "自动查找公开数据"}</span>
+              </button>
+            )}
             {work.sources.map((s) => (
               <button
                 className="spread btn choose"
@@ -922,7 +1090,7 @@ function App({ session }: { session: Session }) {
                   {s.name}
                   {s.id === "retail" && <small>示例</small>}
                 </span>
-                <span className="hint">{s.id === data.id ? "使用中" : `${s.size} 行`}</span>
+                <span className="hint">{!web && s.id === data.id ? "使用中" : `${s.size} 行`}</span>
               </button>
             ))}
             {writable && (
@@ -934,9 +1102,39 @@ function App({ session }: { session: Session }) {
           </div>
         </Modal>
       )}
+      {dialog === "public" && online && (
+        <Modal title="公开数据示例" close={close}>
+          <div className="stack">
+            <p>说明想比较的对象、指标和时间。ChatBI 会匹配公开数据源，获取实际观测，标出覆盖期并附上原始链接。</p>
+            {examples.map((s) => (
+              <button
+                key={s}
+                className="spread btn"
+                disabled={running}
+                onClick={() =>
+                  s === directoryExample ? suggest(s) : run(s, undefined, undefined, undefined, "web")
+                }
+              >
+                {s}
+                <ArrowRight />
+              </button>
+            ))}
+            <p className="hint">公开数据按来源的发布进度更新，最新观测可能早于今天。请核对单位、口径和时间。</p>
+            {directories && (
+              <p className="hint">
+                名录示例只填入问题。发送后将交给 TradeScope 检索公开名录，每次重新提交都将启动新检索。
+              </p>
+            )}
+          </div>
+        </Modal>
+      )}
       {dialog === "builder" && (
         <Modal title="查询条件" close={close}>
-          <Builder model={{ ...source.model, metrics: catalog }} plan={context?.answer.plan} submit={run} />
+          <Builder
+            model={{ ...source.model, metrics: catalog }}
+            plan={previousPublic ? undefined : context?.answer.plan}
+            submit={run}
+          />
         </Modal>
       )}
       {dialog === "metrics" && (
@@ -997,6 +1195,18 @@ function App({ session }: { session: Session }) {
                 : "此空间只用语义规则解析，不向大模型发送数据。"}
               如遇无法识别的问题，请用「查询条件」直接选择口径。
             </p>
+            {online && (
+              <>
+                <h3>
+                  <Globe /> 联网问数
+                </h3>
+                <p>
+                  在自动模式直接问「中国近十年 GDP 趋势」，也可以选择「联网问数」限定为公开数据。
+                  回答保留来源链接、实际覆盖期与抓取时间。可以更改时间继续追问，点击刷新获取新的数据，原回答会保留。
+                  需要分析本地业务时请选择「问数」。
+                </p>
+              </>
+            )}
             <h3>
               <History /> 连续追问
             </h3>

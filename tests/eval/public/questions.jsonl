@@ -1,0 +1,28 @@
+{"id":1,"q":"查一下中美过去十年人均 GDP 趋势","source":"worldbank","indicator":"NY.GDP.PCAP.CD","entities":["CHN","USA"],"recent":10}
+{"id":2,"parent":1,"q":"加上日本","entities":["CHN","USA","JPN"],"recent":10,"indicator":"NY.GDP.PCAP.CD"}
+{"id":3,"parent":2,"q":"改成近五年","entities":["CHN","USA","JPN"],"recent":5,"indicator":"NY.GDP.PCAP.CD"}
+{"id":4,"parent":3,"q":"只看美国","entities":["USA"],"recent":5,"indicator":"NY.GDP.PCAP.CD"}
+{"id":5,"parent":4,"q":"换成总人口","entities":["USA"],"recent":5,"indicator":"SP.POP.TOTL"}
+{"id":6,"q":"2023年苹果和微软营收","source":"filings","values":[3832.85,2119.15],"indicator":"revenue","entities":["AAPL","MSFT"]}
+{"id":7,"parent":6,"q":"换成净利润","values":[969.95,723.61],"indicator":"netIncome","entities":["AAPL","MSFT"]}
+{"id":8,"q":"2024年1月1日到2024年1月5日美元兑人民币参考汇率","source":"frankfurter","indicator":"fx","entities":["USD","CNY"],"count":4}
+{"id":9,"q":"2024年1月2日至2024年1月5日WTI原油现货价格","source":"fred","indicator":"oil","values":[70.38,72.7,72.13,73.81]}
+{"id":10,"q":"最近7天 React 和 Vue 的 npm 下载量","source":"npm","entities":["react","vue"]}
+{"id":11,"q":"德国和中国过去五年电动汽车销量","source":"owid","indicator":"electric-car-sales","recent":5,"entities":["DEU","CHN"]}
+{"id":12,"q":"2023年巴西咖啡豆产量","source":"owid","indicator":"coffee-bean-production","entities":["BRA"]}
+{"id":13,"q":"美国和日本哪个国家寿命更长？","source":"worldbank","indicator":"SP.DYN.LE00.IN","entities":["USA","JPN"]}
+{"id":14,"q":"印度2020至2023年的失业率","source":"worldbank","indicator":"SL.UEM.TOTL.ZS","entities":["IND"],"count":4}
+{"id":15,"q":"今年按渠道看苹果销售额","local":true}
+{"id":16,"q":"我们公司今年美国订单量","local":true}
+{"id":17,"q":"什么是 GDP？","local":true}
+{"id":18,"q":"华东天猫今年毛利率","local":true}
+{"id":19,"q":"查中国各省份人均GDP排名","stop":true}
+{"id":20,"q":"请预测2035年美国人口","stop":true}
+{"id":21,"q":"苹果和微软上个季度净利润","stop":true}
+{"id":22,"q":"美国GDP和总人口","stop":true}
+{"id":23,"q":"中美2023年GDP，按人民币计算","stop":true}
+{"id":24,"q":"中国近十年人均GDP按月拆分","stop":true}
+{"id":25,"q":"苹果和小米营收对比","stop":true}
+{"id":26,"q":"最新美元汇率","stop":true}
+{"id":27,"parent":1,"q":"预测一下明年呢","stop":true}
+{"id":28,"q":"中美去年各行业碳排放占比","stop":true}

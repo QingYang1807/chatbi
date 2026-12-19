@@ -1,4 +1,4 @@
-import { GitBranch, Undo2, X, History } from "lucide-react"
+import { GitBranch, Globe, Undo2, X, History } from "lucide-react"
 import type { Dataset, Entry, ConversationNode } from "../shared/app"
 import type { Plan } from "../shared/model"
 
@@ -17,7 +17,9 @@ export function ContextBar(p: {
   submit: (question: string, plan: Plan) => void
 }) {
   const plan =
-    p.base?.answer.narrative?.kind === "chat" || p.base?.answer.ontology?.kind === "explanation"
+    p.base?.answer.publicData ||
+    p.base?.answer.narrative?.kind === "chat" ||
+    p.base?.answer.ontology?.kind === "explanation"
       ? undefined
       : p.base?.answer.plan
   const group = plan?.grain
@@ -45,6 +47,15 @@ export function ContextBar(p: {
           <History />
           分支
         </button>
+      )}
+      {p.base?.answer.publicData && (
+        <span>
+          <Globe />
+          {p.base.answer.publicData.query.label} ·{" "}
+          {p.base.answer.publicData.query.provider === "tradescope"
+            ? "TradeScope"
+            : p.base.answer.publicData.series.map((s) => s.label).join("、")}
+        </span>
       )}
       {plan && (
         <>
